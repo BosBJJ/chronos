@@ -32,9 +32,13 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 #time { font-size: clamp(48px, 16vw, 88px); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
 #phase { font-size: 18px; }
 #circle { width: 140px; height: 140px; margin: 16px auto; border-radius: 50%; background: var(--accent); opacity: .7; transform: scale(.5); }
-#reminders { list-style: none; margin: 0; padding: 0; }
-#reminders li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0; }
-#reminders li span { flex: 1; }
+#reminders { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+#reminders li { display: flex; flex-direction: column; justify-content: space-between; border: 1px solid var(--line); border-radius: 10px; padding: 12px; text-align: center; }
+#reminders strong, #reminders span, #reminders em { display: block; }
+#reminders em { font-style: normal; font-size: 18px; color: var(--accent); margin-top: 8px; min-height: 27px; }
+#reminders b { display: block; font-size: 40px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+#reminders button { padding: 3px 10px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 20px; align-items: start; }
 #dimmer { position: fixed; inset: 0; background: #000; color: #555; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
 #dim-time { font-size: 64px; font-variant-numeric: tabular-nums; }
 #dimmer.ringing { color: #fff; }
@@ -43,7 +47,7 @@ dialog label { display: block; margin: 8px 0; }
 .step-row { display: flex; gap: 6px; margin: 6px 0; align-items: center; }
 .step-row input[type=text] { flex: 1; min-width: 0; }
 .step-row input[type=number] { width: 64px; padding: 6px; }
-header { display: flex; justify-content: space-between; align-items: center; }
+header { display: flex; flex-wrap: wrap; gap: 0 8px; justify-content: space-between; align-items: center; }
 h3 { font-size: 15px; margin: 0; }
 #guide .box p { margin: 4px 0 8px; }
 #quick { margin: 0 0 8px; }
@@ -67,7 +71,25 @@ header .row { margin: 0; }
 .lines li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0; overflow-wrap: anywhere; }
 .lines li span { flex: 1; min-width: 180px; }
 #report { display: none; }
+/* Computer screens: two columns. Phones and narrow windows keep the single column. */
+@media screen and (min-width: 960px) {
+  main { max-width: 1200px; padding: 16px 24px; }
+  #app, #log { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0 20px; align-items: start; }
+  .col > .box:first-child { margin-top: 0; }
+  .foot { grid-column: 1 / -1; }
+  #guide-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  #guide-list h2 { grid-column: 1 / -1; margin-top: 12px; }
+}
+/* Wide monitors: more room for the running timers. */
+@media screen and (min-width: 1400px) {
+  main { max-width: 1760px; }
+  #app { grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); }
+}
 @media print {
+  @page { margin: 14mm; }
+  /* Plain fonts: some system fonts are saved into PDFs in a form that viewers draw with pieces missing. */
+  body.printing #report, body.printing #report * { font-family: Arial, "Liberation Sans", Helvetica, sans-serif; }
+  #report h2 { margin: 20px 0 6px; }
   body.printing { background: #fff; color: #000; }
   body.printing > :not(#report) { display: none !important; }
   body.printing #report { display: block; }
@@ -97,3 +119,7 @@ summary { cursor: pointer; }
 #a-list li > .row { margin: 0; }
 #a-list input[type=number] { width: 120px; }
 .edited { color: var(--accent); }
+.picks { max-height: 180px; overflow-y: auto; }
+.picks label { margin: 4px 0; }
+.all { border-bottom: 1px solid var(--line); padding-bottom: 6px; font-weight: 600; }
+button.stop { background: #c92a2a; border-color: #c92a2a; color: #fff; }

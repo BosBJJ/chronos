@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Chronos</title>
   <link rel="icon" id="favicon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=43">
 </head>
 <body>
   <main>
-    <header><h1>Chronos</h1><div class="row"><button id="log-open" type="button">Log</button><button id="help" type="button">Help</button></div></header>
+    <header><h1>Chronos</h1><div class="row"><button id="start-all" class="primary" type="button" hidden>Start all timers</button><button id="stop-all" class="stop" type="button" hidden>Stop all</button><button id="log-open" type="button">Log</button><button id="help" type="button">Help</button></div></header>
     <div id="resume" class="banner" hidden>Your browser needs a click before it can play sound. <button id="resume-btn">Click to resume sound</button></div>
     <div id="alert" class="banner" role="alert" hidden><span id="alert-text"></span> <button id="alert-ok">Got it</button></div>
 
@@ -20,7 +20,8 @@
     </section>
 
     <div id="log" hidden>
-      <h2>Log</h2>
+      <h2 class="foot">Log</h2>
+      <div class="col">
       <div class="box">
         <div class="row">
           <label>Activity <select id="log-activity"></select></label>
@@ -81,6 +82,8 @@
         <h2>By method</h2>
         <ul id="log-methods" class="lines"></ul>
       </section>
+      </div>
+      <div class="col">
       <section class="box">
         <h2>Sessions</h2>
         <p id="log-empty" class="muted">Nothing here yet. Run a focus timer or stopwatch and press "Finish session", or add one by hand.</p>
@@ -93,7 +96,8 @@
         </div>
         <p id="log-note" class="muted" role="status"></p>
       </section>
-      <p class="muted">Your log is saved only in this browser. Clearing browsing data erases it, so export a copy now and then.</p>
+      </div>
+      <p class="muted foot">Your log is saved only in this browser. Clearing browsing data erases it, so export a copy now and then.</p>
     </div>
 
     <div id="guide" hidden>
@@ -104,6 +108,7 @@
     </div>
 
     <div id="app">
+    <div class="col">
     <div class="box doing">
       <div class="row">
         <label>I'm doing <select id="activity"></select></label>
@@ -143,14 +148,22 @@
       </div>
     </section>
 
-    <div class="row center"><button id="start-all" class="primary" type="button" hidden>Start all timers</button></div>
+    <div class="row center">
+      <button id="sounds-open" type="button">Edit sounds and notifications</button>
+      <label><input id="awake" type="checkbox"> Keep screen awake</label>
+      <button id="dim" type="button">Dim screen</button>
+    </div>
+    <p id="status" class="muted center-text" role="status"></p>
 
+    </div>
+    <div class="col">
     <section class="box">
       <h2>Running alongside</h2>
       <ul id="reminders"></ul>
       <p id="no-reminders" class="muted">Nothing added yet. Add timers from Help, a stopwatch below, or a reminder from the Health tab.</p>
     </section>
 
+    <div class="pair">
     <section class="box">
       <h2>Stopwatch</h2>
       <form id="quick" class="row">
@@ -170,32 +183,53 @@
         <button class="primary">Add event</button>
       </form>
       <p id="v-note" class="error" role="alert"></p>
-      <p class="muted">Choose event sounds under "Sound and alerts", by picking Events. Events only alert while this page is open and your device is awake.</p>
+      <p class="muted">Choose event sounds under "Edit sounds and notifications", by picking Events. Events only alert while this page is open and your device is awake.</p>
     </section>
 
-    <section class="box">
-      <h2>Sound and alerts</h2>
-      <div class="row">
-        <label>Alerts for <select id="sound-timer"></select></label>
-      </div>
-      <p class="muted">Each row is one alert. A YouTube video plays until that step ends; add more than one to play them in order. Videos need internet and may show ads.</p>
-      <ul id="alerts"></ul>
-      <input id="upload" type="file" accept="audio/*" hidden>
-      <div class="row">
-        <label>Volume <input id="volume" type="range" min="0" max="100"></label>
-        <button id="notify">Turn on notifications</button>
-      </div>
-      <div class="row">
-        <label><input id="awake" type="checkbox"> Keep screen awake</label>
-        <button id="dim">Dim screen</button>
-      </div>
-      <p id="status" class="muted" role="status"></p>
-    </section>
-    <p class="muted">Keep this tab open and your device awake. On phones, also keep this page on screen: switching apps or locking the phone stops alerts.</p>
+    </div>
+    </div>
+    <p class="muted foot">Keep this tab open and your device awake. On phones, also keep this page on screen: switching apps or locking the phone stops alerts.</p>
     </div>
   </main>
 
   <div id="dimmer" hidden><div id="dim-time"></div><div id="dim-phase"></div><div>Tap to exit</div></div>
+
+  <dialog id="sound-dialog">
+    <h2>Sounds and notifications</h2>
+    <div class="row">
+      <label>Alerts for <select id="sound-timer"></select></label>
+    </div>
+    <p class="muted">Each row is one alert. A YouTube video plays until that step ends; add more than one to play them in order. Videos need internet and may show ads.</p>
+    <ul id="alerts"></ul>
+    <input id="upload" type="file" accept="audio/*" hidden>
+    <div class="row">
+      <label>Volume <input id="volume" type="range" min="0" max="100"></label>
+      <button id="notify" type="button">Turn on notifications</button>
+    </div>
+    <p id="s-status" class="muted" role="status"></p>
+    <div class="row"><button id="sounds-close" class="primary" type="button">Done</button></div>
+  </dialog>
+
+  <dialog id="switch-dialog">
+    <h2 id="sw-title"></h2>
+    <p id="sw-text"></p>
+    <div class="row">
+      <button id="sw-save" class="primary" type="button">Save time and switch</button>
+      <button id="sw-go" type="button">Stop and switch</button>
+      <button id="sw-keep" type="button" autofocus>Keep it</button>
+    </div>
+  </dialog>
+
+  <dialog id="add-dialog">
+    <h2 id="add-title"></h2>
+    <p class="muted">You have timers running.</p>
+    <div class="row">
+      <button id="add-sync" class="primary" type="button" autofocus></button>
+      <button id="add-now" type="button"></button>
+      <button id="add-later" type="button">Add without starting</button>
+      <button id="add-cancel" type="button">Cancel</button>
+    </div>
+  </dialog>
 
   <dialog id="entry">
     <form id="entry-form" method="dialog">
@@ -234,9 +268,22 @@
 
   <dialog id="export">
     <form id="export-form" method="dialog">
-      <h2>Export time log</h2>
+      <h2>Export log</h2>
       <label>Include <select id="x-range"><option value="period">The period shown</option><option value="all">Everything</option></select></label>
       <label>Save as <select id="x-format"><option value="pdf">PDF</option><option value="csv">CSV (spreadsheet)</option><option value="both">Both</option></select></label>
+      <label><input id="x-show-method" type="checkbox" checked> Show which method I used (Pomodoro and so on)</label>
+      <details>
+        <summary>Leave out subjects</summary>
+        <p class="muted">Untick a subject to remove its sessions and hours from the file. Your log keeps them.</p>
+        <label class="all"><input id="x-all-subjects" type="checkbox"> All subjects</label>
+        <div id="x-subjects" class="picks"></div>
+      </details>
+      <details>
+        <summary>Leave out methods</summary>
+        <p class="muted">Untick a method to remove its sessions and hours from the file.</p>
+        <label class="all"><input id="x-all-methods" type="checkbox"> All methods</label>
+        <div id="x-methods" class="picks"></div>
+      </details>
       <p class="muted">For a PDF, your browser's print screen opens. Choose "Save as PDF" there.</p>
       <p id="x-error" class="error"></p>
       <div class="row">
@@ -272,11 +319,11 @@
     </form>
   </dialog>
 
-  <script src="engine.js?v=26"></script>
-  <script src="sounds.js?v=26"></script>
-  <script src="guide.js?v=26"></script>
-  <script src="youtube.js?v=26"></script>
-  <script src="log.js?v=26"></script>
-  <script src="app.js?v=26"></script>
+  <script src="engine.js?v=43"></script>
+  <script src="sounds.js?v=43"></script>
+  <script src="guide.js?v=43"></script>
+  <script src="youtube.js?v=43"></script>
+  <script src="log.js?v=43"></script>
+  <script src="app.js?v=43"></script>
 </body>
 </html>

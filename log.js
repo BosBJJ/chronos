@@ -93,10 +93,11 @@
   // Earlier versions saved a typed symbol.
   const currencyCode = (saved) => (CURRENCIES.includes(saved) ? saved : { '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR' }[saved] || 'USD');
 
-  function csv(entries, activityName = (id) => id) {
-    const rows = [['Date', 'Activity', 'Subject', 'Method', 'Hours', 'Currency', 'Hourly rate', 'Amount']].concat(
+  function csv(entries, activityName = (id) => id, showMethod = true) {
+    let rows = [['Date', 'Activity', 'Subject', 'Method', 'Hours', 'Currency', 'Hourly rate', 'Amount']].concat(
       [...entries].sort((a, b) => a.date - b.date).map((e) => [day(e.date), activityName(e.activity), e.task, e.method,
         (e.secs / 3600).toFixed(4), e.rate ? e.currency : '', e.rate || '', e.rate ? earned(e).toFixed(2) : '']));
+    if (!showMethod) rows = rows.map((row) => row.filter((_, column) => column !== 3)); // the Method column
     return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
   }
 
@@ -416,13 +417,13 @@
   }
 
   // Opens the form for a saved entry, a session from a timer, or a blank one.
-  function open({ entry, session, onSaved, onDiscard, onCancel } = {}) {
+  function open({ entry, session, title, onSaved, onDiscard, onCancel } = {}) {
     const data = load();
     const secs = entry ? entry.secs : session ? session.secs : 0;
     const source = entry || Object.assign({ activity: pick.activity || data.activities[0].id, task: pick.task, method: 'Added by hand' },
       session, { date: Date.now() - secs * 1000 });
     editing = { id: entry && entry.id, method: source.method, onSaved, onDiscard, onCancel };
-    $('e-title').textContent = session ? 'Finish session' : entry ? 'Edit session' : 'Add session';
+    $('e-title').textContent = session ? title || 'Finish session' : entry ? 'Edit session' : 'Add session';
     $('e-activity').replaceChildren(...data.activities.map((a) => [a.id, a.name]).map(option));
     $('e-activity').value = activity(source.activity, data).id;
     showActivity(source.task, entry ? entry.rate : undefined, entry ? entry.currency : undefined);
@@ -491,15 +492,46 @@
   }
 
   // ----- Export -----
-  function download(entries) {
+  function download(entries, showMethod) {
     // The leading mark tells spreadsheet programs the file is UTF-8.
-    const url = URL.createObjectURL(new Blob(['\ufeff' + csv(entries, nameOf)], { type: 'text/csv' }));
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv(entries, nameOf, showMethod)], { type: 'text/csv' }));
     el('a', { href: url, download: 'log-' + day(Date.now()) + '.csv' }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  const withoutMethod = (show, heads, rows) => (show ? [heads, rows] :
+    [heads, rows].map((part, i) => (i ? part.map((row) => row.filter((_, column) => column !== 3)) : part.filter((name) => name !== 'Method'))));
+
+  // ----- What goes in the file -----
+  const subjectKey = (e) => JSON.stringify([e.activity, e.task]);
+  const chosen = (data) => ($('x-range').value === 'all' ? data.entries.filter(matches) : shown(data));
+
+  // A tick box for each subject and method among the chosen sessions. Unticked ones stay unticked.
+  function fillChoices() {
+    const data = load();
+    const entries = chosen(data);
+    const fill = (id, keyOf, labelOf) => {
+      const off = new Set(unticked(id));
+      const items = [...new Map(entries.map((e) => [keyOf(e), labelOf(e)]))].sort((a, b) => a[1].localeCompare(b[1]));
+      $(id).replaceChildren(...items.map(([value, label]) =>
+        el('label', {}, el('input', { type: 'checkbox', value, checked: !off.has(value) }), ' ' + label)));
+    };
+    fill('x-subjects', subjectKey, (e) => activity(e.activity, data).name + ': ' + e.task);
+    fill('x-methods', (e) => e.method, (e) => e.method);
+    showAll('subjects');
+    showAll('methods');
+  }
+  // The "All" box is ticked, empty or half-ticked to match the list under it.
+  function showAll(name) {
+    const boxes = [...$('x-' + name).querySelectorAll('input')];
+    const on = boxes.filter((box) => box.checked).length;
+    $('x-all-' + name).checked = on > 0 && on === boxes.length;
+    $('x-all-' + name).indeterminate = on > 0 && on < boxes.length;
+  }
+  const unticked = (id) => [...$(id).querySelectorAll('input:not(:checked)')].map((box) => box.value);
+
   // The PDF is made by printing this report with the browser's "Save as PDF".
-  function print(entries, label) {
+  function print(entries, label, showMethod) {
     const sum = totals(entries);
     const table = (heads, rows) => el('table', {},
       el('thead', {}, el('tr', {}, ...heads.map((textContent) => el('th', { textContent })))),
@@ -511,10 +543,10 @@
       el('h1', { textContent: 'Log: ' + title }),
       el('p', { textContent: 'Total time: ' + duration(sum.secs) + '.' + (amounts(sum.money) ? ' Earned: ' + amounts(sum.money) + '.' : '') }),
       ...summary('Subject', (e) => nameOf(e.activity) + ': ' + e.task),
-      ...summary('Method', (e) => e.method),
+      ...(showMethod ? summary('Method', (e) => e.method) : []),
       el('h2', { textContent: 'Sessions' }),
-      table(['Date', 'Activity', 'Subject', 'Method', 'Time', 'Amount'], [...entries].sort((a, b) => a.date - b.date).map((e) =>
-        [day(e.date), nameOf(e.activity), e.task, e.method, duration(e.secs), e.rate ? money(earned(e), e.currency) : ''])));
+      table(...withoutMethod(showMethod, ['Date', 'Activity', 'Subject', 'Method', 'Time', 'Amount'], [...entries].sort((a, b) => a.date - b.date).map((e) =>
+        [day(e.date), nameOf(e.activity), e.task, e.method, duration(e.secs), e.rate ? money(earned(e), e.currency) : '']))));
     document.body.classList.add('printing');
     document.title = 'log-' + day(Date.now()); // the suggested file name
     window.print();
@@ -523,7 +555,10 @@
   function exportLog(event) {
     const all = $('x-range').value === 'all';
     const data = load();
-    const entries = all ? data.entries.filter(matches) : shown(data);
+    const noSubject = new Set(unticked('x-subjects'));
+    const noMethod = new Set(unticked('x-methods'));
+    const entries = chosen(data).filter((e) => !noSubject.has(subjectKey(e)) && !noMethod.has(e.method));
+    const showMethod = $('x-show-method').checked;
     if (!entries.length) {
       event.preventDefault();
       $('x-error').textContent = 'There is nothing to export for that choice.';
@@ -532,10 +567,10 @@
     const type = $('x-format').value;
     $('export').close();
     if (type !== 'pdf') {
-      download(entries);
+      download(entries, showMethod);
       $('log-note').textContent = 'Spreadsheet file downloaded.';
     }
-    if (type !== 'csv') print(entries, all ? 'All dates' : periodLabel(data));
+    if (type !== 'csv') print(entries, all ? 'All dates' : periodLabel(data), showMethod);
   }
 
   function init() {
@@ -603,7 +638,21 @@
     };
 
     $('log-add').onclick = () => open();
-    $('log-export').onclick = () => { $('x-error').textContent = ''; $('export').showModal(); };
+    $('log-export').onclick = () => {
+      $('x-error').textContent = '';
+      $('x-show-method').checked = true;
+      $('x-subjects').replaceChildren();
+      $('x-methods').replaceChildren();
+      fillChoices();
+      $('export').showModal();
+    };
+    $('x-range').onchange = fillChoices;
+    for (const name of ['subjects', 'methods']) {
+      $('x-all-' + name).onchange = () => {
+        for (const box of $('x-' + name).querySelectorAll('input')) box.checked = $('x-all-' + name).checked;
+      };
+      $('x-' + name).onchange = () => showAll(name);
+    }
     $('x-cancel').onclick = () => $('export').close();
     $('export-form').onsubmit = exportLog;
     // Phones can return from print() early, so the report stays ready until the next tap.
