@@ -41,6 +41,7 @@
             onStateChange: (event) => {
               if (event.data === root.YT.PlayerState.PLAYING) started = true;
               if (event.data === root.YT.PlayerState.ENDED) next(player);
+              if (event.data === root.YT.PlayerState.CUED && cued) cued(player.getVideoData().title);
             },
             onError: (event) => {
               if (!problem) return;
@@ -68,6 +69,7 @@
   let looping = false;
   let started = false;
   let problem = null;
+  let cued = null;
   let request = 0;
 
   // Move to the next video in the list, going back to the first one if looping.
@@ -81,6 +83,7 @@
   // YouTube's error number, or "blocked" or "offline".
   async function play(ids, volume, loop, onProblem) {
     const mine = ++request;
+    cued = null;
     problem = (code, id) => { if (mine === request) onProblem(code, id); };
     try {
       const player = await prepare();
@@ -100,13 +103,14 @@
   }
 
   // Loads a video without playing it, so YouTube can report one that won't work.
-  async function check(id, onProblem) {
+  async function check(id, onProblem, onTitle) {
     const mine = ++request;
     looping = false;
     queue = [id];
     position = 0;
     failures = 0;
     problem = (code) => { if (mine === request) onProblem(code, id); };
+    cued = (title) => { if (mine === request && title) onTitle(title); };
     try {
       const player = await prepare();
       if (mine === request) player.cueVideoById(id);

@@ -69,24 +69,15 @@
     <section class="box">
       <h2>Sound and alerts</h2>
       <div class="row">
-        <label>Timer <select id="sound-timer"></select></label>
-        <label>Step <select id="sound-step"></select></label>
-        <label>Sound <select id="sound"></select></label>
-        <button id="test">Test</button>
-        <label>Volume <input id="volume" type="range" min="0" max="100"></label>
+        <label>Alerts for <select id="sound-timer"></select></label>
       </div>
+      <p class="muted">Each row is one alert. A YouTube video plays until that step ends; add more than one to play them in order. Videos need internet and may show ads.</p>
+      <ul id="alerts"></ul>
+      <input id="upload" type="file" accept="audio/*" hidden>
       <div class="row">
-        <label class="button">Upload a sound<input id="upload" type="file" accept="audio/*" hidden></label>
-        <button id="remove-sound" hidden>Remove this sound</button>
+        <label>Volume <input id="volume" type="range" min="0" max="100"></label>
         <button id="notify">Turn on notifications</button>
       </div>
-      <form id="yt" class="row">
-        <input id="yt-link" placeholder="Paste a YouTube link" aria-label="YouTube link">
-        <input id="yt-name" maxlength="40" placeholder="Name it (optional)" aria-label="Video name">
-        <button>Add video</button>
-      </form>
-      <ol id="queue"></ol>
-      <p class="muted">YouTube videos need an internet connection and may show ads. Add more than one to play them in order; they repeat until the step ends.</p>
       <div class="row">
         <label><input id="awake" type="checkbox"> Keep screen awake</label>
         <button id="dim">Dim screen</button>

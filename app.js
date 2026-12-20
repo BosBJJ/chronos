@@ -13,7 +13,7 @@
     try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
   })();
   const state = Object.assign(
-    { favorites: [], custom: [], sounds: {}, volume: 70, selected: 'pomodoro', soundTarget: 'pomodoro', tab: null, main: null, reminders: [], awake: false, seenGuide: false, chosen: false, videos: [], stepSounds: {} },
+    { favorites: [], custom: [], sounds: {}, volume: 70, selected: 'pomodoro', soundTarget: 'pomodoro', tab: null, main: null, reminders: [], awake: false, seenGuide: false, videos: [], stepSounds: {} },
     saved
   );
   state.reminders = state.reminders.filter((r) => r.timer.id !== 'quick');
@@ -78,10 +78,8 @@
 
   function choose(t) {
     state.soundTarget = t.id;
-    if (t.kind === 'main') {
-      state.selected = t.id;
-      state.chosen = true;
-    } else if (!state.reminders.some((r) => r.timer.id === t.id)) state.reminders.push(waiting(t));
+    if (t.kind === 'main') state.selected = t.id;
+    else if (!runs().some((r) => r.timer.id === t.id)) state.reminders.push(waiting(t));
     changed();
   }
 
@@ -121,20 +119,49 @@
     changed();
   }
 
+  function takeFromList(run) {
+    state.reminders = state.reminders.filter((r) => r !== run);
+    state.main = run;
+    state.selected = run.timer.id;
+  }
+
+  // Whatever was on the clock swaps into the list, so nothing is lost.
+  function moveToClock(run) {
+    const old = state.main && !state.main.done ? state.main : null;
+    const at = state.reminders.indexOf(run);
+    takeFromList(run);
+    if (old) state.reminders.splice(at, 0, old);
+    changed();
+    $('panel').scrollIntoView({ block: 'nearest' });
+  }
+
   $('start').onclick = startPause;
   $('start-all').onclick = () => {
     unlockSound();
     const now = Date.now();
     if (state.main && !state.main.done) E.resume(state.main, now);
-    else if (state.chosen && !listed(selected())) state.main = E.createRun(selected(), now);
+    else if (state.selected) {
+      // If the clock's timer is also in the list, move that one up instead of running two.
+      const twin = listed(selected());
+      if (twin) takeFromList(twin);
+      else state.main = E.createRun(selected(), now);
+      E.resume(state.main, now);
+    }
     state.reminders.forEach((r) => E.resume(r, now));
     changed();
   };
-  $('reset').onclick = () => { state.main = null; stopAlert(); changed(); };
+  $('reset').onclick = () => {
+    state.main = state.main && !find(state.main.timer.id) ? waiting(state.main.timer) : null;
+    stopAlert();
+    changed();
+  };
   $('remove').onclick = () => {
-    state.main = null;
-    state.selected = '';
-    state.chosen = false;
+    const next = state.reminders.find((r) => !r.done);
+    if (next) takeFromList(next);
+    else {
+      state.main = null;
+      state.selected = '';
+    }
     stopAlert();
     changed();
   };
@@ -190,16 +217,16 @@
       (t.repeat !== 1 && view.cycle > 1 ? ' (cycle ' + view.cycle + ')' : '');
     $('time').textContent = done ? '00:00' : countUp ? E.format(run ? E.elapsed(run, now) : 0) : E.format(run ? E.remaining(run, now) : step.secs * 1000, true);
     const upcoming = t.steps[view.index + 1] || (t.repeat === 0 || view.cycle < t.repeat ? t.steps[0] : null);
-    $('next').textContent = done ? '' : countUp ? 'Press "Take a break" when your focus fades' :
+    $('next').textContent = done ? '' : countUp ? (t.id === 'stopwatch' ? '' : 'Press "Take a break" when your focus fades') :
       upcoming ? 'Next: ' + upcoming.name + (upcoming.secs ? ', ' + E.format(upcoming.secs * 1000) : '') : 'Last step';
-    $('start').textContent = !run || done ? 'Start' : run.pausedAt === null ? 'Pause' : 'Resume';
-    $('break').hidden = !(run && countUp && !done);
+    $('start').textContent = !run || done || notStarted(run) ? 'Start' : run.pausedAt === null ? 'Pause' : 'Resume';
+    $('break').hidden = !(run && countUp && !done && t.id !== 'stopwatch' && !notStarted(run));
     $('skip').hidden = !run || done || countUp;
     $('reset').hidden = !run;
     $('customize').hidden = Boolean(t.flow);
 
     const wanted = selected();
-    $('switch').hidden = !(state.main && !state.main.done && wanted.id !== state.main.timer.id);
+    $('switch').hidden = !(state.main && !state.main.done && find(state.selected) && wanted.id !== state.main.timer.id);
     $('switch-btn').textContent = 'Stop this and start ' + wanted.name;
 
     // Breathing circle: grow on the in-breath, shrink on the out-breath, stay put on holds.
@@ -254,7 +281,8 @@
           changed();
         } });
         const extra = r.timer.id === 'stopwatch' ? [reset] : r.timer.flow ? (E.isCountUp(r) && !notStarted(r) ? [rest] : []) : [edit];
-        return el('li', {}, el('span', {}), toggle, ...extra, drop);
+        const move = el('button', { type: 'button', textContent: 'Move to clock', onclick: () => moveToClock(r) });
+        return el('li', {}, el('span', {}), toggle, move, ...extra, drop);
       }));
     }
     state.reminders.forEach((r, i) => {
@@ -287,7 +315,10 @@
   function togglePick(t) {
     const run = listed(t);
     if (run) state.reminders = state.reminders.filter((r) => r !== run);
-    else state.reminders.push(waiting(t));
+    else {
+      state.reminders.push(waiting(t));
+      state.soundTarget = t.id;
+    }
     changed();
     renderGuide();
   }
@@ -420,20 +451,23 @@
     if (adding && unusable) {
       forgetVideo(id);
       save();
-      renderSounds();
       text += " It wasn't added.";
     }
+    if (adding) {
+      rowNote = { step: adding.step, text };
+      renderSounds();
+    }
     $('video-note').textContent = text;
-    status(text);
+    if (!adding) status(text);
     if (!adding) S.play('bell', volume());
   }
 
-  function playVideo(sound, run, adding) {
+  function playVideo(sound, run) {
     playing = run ? { run, stepStart: run.stepStart, done: run.done } : {};
     $('video-box').hidden = false;
     $('video-note').textContent = '';
     $('dimmer').hidden = true; // YouTube videos must stay visible while playing.
-    V.play(videoIds(sound), volume(), Boolean(run) && !run.done, (code, id) => videoProblem(code, id, adding));
+    V.play(videoIds(sound), volume(), Boolean(run) && !run.done, (code, id) => videoProblem(code, id));
   }
 
   function stopVideo() {
@@ -457,28 +491,35 @@
   $('stop-video').onclick = stopVideo;
   document.addEventListener('click', prepareVideo);
 
-  $('yt').onsubmit = (event) => {
-    event.preventDefault();
-    const videoId = V.parse($('yt-link').value);
+  // Add a video to one alert. It's checked, not played.
+  function addVideo(step, link) {
+    const videoId = V.parse(link);
     if (!videoId) {
-      status("That doesn't look like a YouTube video link.");
+      rowNote = { step, text: "That doesn't look like a YouTube video link." };
+      renderSounds();
       return;
     }
+    const t = soundTimer();
     const id = 'yt-' + videoId;
-    const name = $('yt-name').value.trim() || 'YouTube video ' + (state.videos.length + 1);
-    state.videos = state.videos.filter((v) => v.id !== id).concat({ id, name });
-    // If this step already plays videos, the new one joins the list.
-    const list = videoIds($('sound').value).filter((other) => other !== videoId).concat(videoId);
-    setSound('yt-' + list.join(','));
-    $('yt-link').value = '';
-    $('yt-name').value = '';
-    status('Video added. Press Test to watch it now.');
-    // Show it without playing, so a video that can't be embedded is caught early.
-    playing = {};
-    $('video-box').hidden = false;
-    $('video-note').textContent = '';
-    V.check(videoId, (code, bad) => videoProblem(code, bad, true));
-  };
+    let video = state.videos.find((v) => v.id === id);
+    if (!video) {
+      video = { id, name: 'YouTube video ' + (state.videos.length + 1), unnamed: true };
+      state.videos.push(video);
+    }
+    // If this alert already plays videos, the new one joins the list.
+    const list = videoIds(alertSound(t, step)).filter((other) => other !== videoId).concat(videoId);
+    drafts.delete(t.id + '|' + step);
+    rowNote = { step, text: 'Video added.' };
+    setSound(step, 'yt-' + list.join(','));
+    stopVideo();
+    V.check(videoId, (code, bad) => videoProblem(code, bad, { step }), (title) => {
+      if (!video.unnamed) return;
+      video.name = title;
+      delete video.unnamed;
+      save();
+      renderSounds();
+    });
+  }
 
   // ---------- Tab title and icon ----------
   const canvas = el('canvas', { width: 64, height: 64 });
@@ -568,46 +609,91 @@
   // ---------- Sound settings ----------
   let uploaded = [];
 
-  function renderSounds() {
-    const t = soundTimer();
-    const option = ([value, textContent]) => el('option', { value, textContent });
-    $('sound-timer').replaceChildren(...allTimers().map((x) => option([x.id, x.name])));
-    $('sound-timer').value = t.id;
+  // One row for each moment a timer can alert, each with its own sound.
+  const drafts = new Map(); // half-typed links, kept while the rows are redrawn
+  let rowNote = null;
 
-    const steps = [...new Set(t.steps.map((x) => x.name))].filter((name) => !t.flow || name === 'Break');
-    if (t.repeat > 0) steps.push('Finished');
-    const before = $('sound-step').dataset.timer === t.id ? $('sound-step').value : '';
-    $('sound-step').replaceChildren(option(['', 'All steps']), ...steps.map((name) => option([name, name])));
-    $('sound-step').dataset.timer = t.id;
-    $('sound-step').value = steps.includes(before) ? before : '';
-
-    const step = $('sound-step').value;
-    const options = Object.entries(S.BUILT_IN).map(([id, x]) => [id, x.name])
-      .concat(uploaded.map((u) => [u.id, u.name]), state.videos.map((v) => [v.id, '▶ ' + v.name]));
-    if (step) options.unshift(['', 'Same as all steps']);
-    const chosen = step ? state.stepSounds[stepKey(t.id, step)] || '' : soundFor(t.id);
-    const list = videoIds(chosen);
-    if (list.length > 1) options.push([chosen, '▶ ' + list.length + ' videos in order']);
-    $('sound').replaceChildren(...options.map(option));
-    $('sound').value = chosen;
-    if ($('sound').selectedIndex < 0) $('sound').value = step ? '' : 'bell';
-    $('remove-sound').hidden = !/^(upload|yt)-/.test($('sound').value) || list.length > 1;
-    $('queue').replaceChildren(...(list.length > 1 ? list : []).map((id) => el('li', {},
-      el('span', { textContent: videoName(id) }),
-      el('button', { type: 'button', textContent: '✕', ariaLabel: 'Take ' + videoName(id) + ' off this list',
-        onclick: () => setSound('yt-' + list.filter((other) => other !== id).join(',')) }))));
+  function alertSteps(t) {
+    // A timer that runs once never alerts for its first step: pressing Start begins it.
+    const names = [...new Set((t.repeat === 1 ? t.steps.slice(1) : t.steps).map((x) => x.name))];
+    if (t.repeat > 0) names.push('Finished');
+    return names;
   }
 
-  // Set the sound for the timer and step currently shown.
-  function setSound(id) {
+  // Tabata and breathing only beep between steps unless you choose something.
+  const beeps = (t, step) => t.quiet && step !== 'Finished';
+  const alertSound = (t, step) => (beeps(t, step) ? state.stepSounds[stepKey(t.id, step)] || '' : soundForStep(t.id, step));
+
+  function setSound(step, sound) {
     const t = soundTimer();
-    const step = $('sound-step').value;
-    if (!step) state.sounds[t.id] = id;
-    else if (id) state.stepSounds[stepKey(t.id, step)] = id;
+    if (sound) state.stepSounds[stepKey(t.id, step)] = sound;
     else delete state.stepSounds[stepKey(t.id, step)];
     save();
     renderSounds();
     prepareVideo();
+  }
+
+  function testSound(sound) {
+    S.unlock().then(() => {
+      if (sound.startsWith('yt-')) {
+        playVideo(sound);
+        $('video-box').scrollIntoView({ block: 'nearest' });
+      } else if (sound) S.play(sound, volume());
+      else S.cue(volume());
+      showResume();
+    });
+  }
+
+  function alertRow(t, step) {
+    const option = ([value, textContent]) => el('option', { value, textContent });
+    const sound = alertSound(t, step);
+    const list = videoIds(sound);
+    const title = step === 'Finished' ? 'When it finishes' : 'When "' + step + '" starts';
+
+    const options = Object.entries(S.BUILT_IN).map(([id, x]) => [id, x.name])
+      .concat(uploaded.map((u) => [u.id, u.name]), state.videos.map((v) => [v.id, '▶ ' + v.name]));
+    if (beeps(t, step)) options.unshift(['', 'Short beep']);
+    if (list.length > 1) options.push([sound, '▶ ' + list.length + ' videos in order']);
+    const select = el('select', { ariaLabel: 'Sound: ' + title }, ...options.map(option));
+    select.value = sound;
+    if (select.selectedIndex < 0) select.value = 'bell';
+    select.onchange = () => { rowNote = null; setSound(step, select.value); };
+
+    const buttons = [
+      el('button', { type: 'button', textContent: 'Test', onclick: () => testSound(select.value) }),
+      el('button', { type: 'button', textContent: 'Upload file', onclick: () => { uploadStep = step; $('upload').click(); } }),
+    ];
+    if (sound.startsWith('upload-')) {
+      buttons.push(el('button', { type: 'button', textContent: 'Delete upload', onclick: () => deleteUpload(sound) }));
+    }
+
+    const key = t.id + '|' + step;
+    const link = el('input', { value: drafts.get(key) || '', placeholder: 'Paste a YouTube link', ariaLabel: 'YouTube link: ' + title });
+    link.oninput = () => drafts.set(key, link.value);
+    const form = el('form', { className: 'row', onsubmit: (event) => { event.preventDefault(); addVideo(step, link.value); } },
+      link, el('button', { textContent: 'Add video' }));
+
+    const row = el('li', {}, el('h3', { textContent: title }), el('div', { className: 'row' }, select, ...buttons), form);
+    row.dataset.step = step;
+    if (list.length) {
+      row.append(el('ol', {}, ...list.map((id) => el('li', {},
+        el('span', { textContent: videoName(id) }),
+        el('button', { type: 'button', textContent: '✕', ariaLabel: 'Remove ' + videoName(id), onclick: () => {
+          const rest = list.filter((other) => other !== id);
+          rowNote = null;
+          stopVideo();
+          setSound(step, rest.length ? 'yt-' + rest.join(',') : beeps(t, step) ? '' : 'bell');
+        } })))));
+    }
+    if (rowNote && rowNote.step === step) row.append(el('p', { textContent: rowNote.text, role: 'status' }));
+    return row;
+  }
+
+  function renderSounds() {
+    const t = soundTimer();
+    $('sound-timer').replaceChildren(...allTimers().map((x) => el('option', { value: x.id, textContent: x.name })));
+    $('sound-timer').value = t.id;
+    $('alerts').replaceChildren(...alertSteps(t).map((step) => alertRow(t, step)));
   }
 
   async function loadUploads() {
@@ -615,46 +701,36 @@
     renderSounds();
   }
 
-  $('sound-timer').onchange = () => { state.soundTarget = $('sound-timer').value; save(); renderSounds(); };
-  $('sound-step').onchange = renderSounds;
-  $('sound').onchange = () => setSound($('sound').value);
-  $('test').onclick = () => {
-    const id = $('sound').value || soundFor(soundTimer().id);
-    S.unlock().then(() => {
-      if (id.startsWith('yt-')) playVideo(id);
-      else S.play(id, volume());
-      showResume();
-    });
-  };
+  $('sound-timer').onchange = () => { state.soundTarget = $('sound-timer').value; rowNote = null; save(); renderSounds(); };
   $('volume').value = state.volume;
   $('volume').oninput = () => { state.volume = Number($('volume').value); save(); };
+
+  let uploadStep = null;
   $('upload').onchange = async () => {
     const file = $('upload').files[0];
     $('upload').value = '';
     if (!file) return;
+    const step = uploadStep;
     try {
       const id = await S.add(file);
       uploaded = await S.uploads();
-      setSound(id);
-      status('Sound added.');
+      rowNote = { step, text: 'Sound added.' };
+      setSound(step, id);
     } catch (error) {
-      status(error.message);
+      rowNote = { step, text: error.message };
+      renderSounds();
     }
   };
-  $('remove-sound').onclick = async () => {
-    const id = $('sound').value;
-    if (id.startsWith('yt-')) {
-      stopVideo();
-      forgetVideo(videoIds(id)[0]);
-    } else {
-      await S.remove(id);
-    }
+
+  async function deleteUpload(id) {
+    await S.remove(id);
     for (const map of [state.sounds, state.stepSounds]) {
       for (const key of Object.keys(map)) if (map[key] === id) delete map[key];
     }
+    rowNote = null;
     save();
     await loadUploads();
-  };
+  }
 
   // ---------- Notifications ----------
   function renderNotify() {

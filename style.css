@@ -50,10 +50,12 @@ h3 { font-size: 15px; margin: 0; }
 #q-name { flex: 1; min-width: 140px; }
 #guide-bar { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--bg); border-top: 1px solid var(--line); padding: 12px 0; }
 #guide button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
-#yt-link { flex: 2; min-width: 180px; }
-#yt-name { flex: 1; min-width: 140px; }
-#sound, #sound-timer { max-width: 220px; }
 #video-box iframe { display: block; border: 0; border-radius: 8px; }
-#queue { margin: 8px 0; }
-#queue li { padding: 2px 0; }
-#queue button { margin-left: 8px; padding: 0 8px; }
+#alerts { list-style: none; margin: 0; padding: 0; }
+#alerts > li { border-top: 1px solid var(--line); padding: 12px 0; }
+#alerts h3 { margin: 0; }
+#alerts input { flex: 1; min-width: 180px; }
+#alerts select, #sound-timer { max-width: 240px; }
+#alerts ol { margin: 8px 0 0; }
+#alerts ol button { margin-left: 8px; padding: 0 8px; }
+#alerts p { margin: 4px 0 0; }
