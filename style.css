@@ -59,3 +59,41 @@ h3 { font-size: 15px; margin: 0; }
 #alerts ol { margin: 8px 0 0; }
 #alerts ol button { margin-left: 8px; padding: 0 8px; }
 #alerts p { margin: 4px 0 0; }
+header .row { margin: 0; }
+#log button[aria-pressed=true] { border-color: var(--text); font-weight: 600; }
+.totals { gap: 32px; }
+.totals b { display: block; font-size: 28px; }
+.lines { list-style: none; margin: 0; padding: 0; }
+.lines li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0; overflow-wrap: anywhere; }
+.lines li span { flex: 1; min-width: 180px; }
+#report { display: none; }
+@media print {
+  body.printing { background: #fff; color: #000; }
+  body.printing > :not(#report) { display: none !important; }
+  body.printing #report { display: block; }
+  #report table { width: 100%; border-collapse: collapse; }
+  #report th, #report td { border-bottom: 1px solid #bbb; padding: 4px 8px; text-align: left; vertical-align: top; }
+  #report tr { break-inside: avoid; }
+}
+#next-event { margin-top: 0; font-weight: 600; }
+#fit button { margin-left: 8px; }
+#v-name { flex: 1; min-width: 160px; }
+#v-before { width: 72px; }
+#log-currency { max-width: 220px; }
+#log-convert { max-width: 220px; }
+#log a { color: var(--accent); }
+#e-currency { max-width: 220px; }
+#log-title { margin-top: 8px; }
+.doing { margin-top: 0; }
+.doing .row { margin: 0; }
+.doing select, #log-activity, #log-subject, #e-task { max-width: 200px; }
+summary { cursor: pointer; }
+#log-over, #a-list { list-style: none; margin: 0; padding: 0; }
+#log-over li { display: grid; grid-template-columns: 110px 1fr 76px; gap: 8px; align-items: center; padding: 2px 0; }
+#log-over div { height: 12px; }
+#log-over i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+#log-over b { text-align: right; font-weight: 400; }
+#a-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 8px 0; }
+#a-list li > .row { margin: 0; }
+#a-list input[type=number] { width: 120px; }
+.edited { color: var(--accent); }
