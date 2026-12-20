@@ -472,10 +472,12 @@
     setSound('yt-' + list.join(','));
     $('yt-link').value = '';
     $('yt-name').value = '';
-    status('Video added. Playing a preview to check that it works.');
-    // Preview it now, so a video that can't be embedded is caught before it's needed.
-    unlockSound();
-    playVideo(id, null, true);
+    status('Video added. Press Test to watch it now.');
+    // Show it without playing, so a video that can't be embedded is caught early.
+    playing = {};
+    $('video-box').hidden = false;
+    $('video-note').textContent = '';
+    V.check(videoId, (code, bad) => videoProblem(code, bad, true));
   };
 
   // ---------- Tab title and icon ----------

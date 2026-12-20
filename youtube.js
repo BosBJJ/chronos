@@ -99,6 +99,22 @@
     }
   }
 
+  // Loads a video without playing it, so YouTube can report one that won't work.
+  async function check(id, onProblem) {
+    const mine = ++request;
+    looping = false;
+    queue = [id];
+    position = 0;
+    failures = 0;
+    problem = (code) => { if (mine === request) onProblem(code, id); };
+    try {
+      const player = await prepare();
+      if (mine === request) player.cueVideoById(id);
+    } catch {
+      problem('offline');
+    }
+  }
+
   function stop() {
     request++;
     looping = false;
@@ -106,7 +122,7 @@
     if (loading) loading.then((player) => player.stopVideo(), () => {});
   }
 
-  const api = { parse, prepare, play, stop };
+  const api = { parse, prepare, play, check, stop };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Video = api;
 })(this);
