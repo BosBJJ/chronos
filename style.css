@@ -123,3 +123,8 @@ summary { cursor: pointer; }
 .picks label { margin: 4px 0; }
 .all { border-bottom: 1px solid var(--line); padding-bottom: 6px; font-weight: 600; }
 button.stop { background: #c92a2a; border-color: #c92a2a; color: #fff; }
+#a-list li > .row[hidden] { display: none; }
+.choice { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: center; margin: 10px 0; }
+#o-list { list-style: none; padding: 0; max-height: 45vh; overflow-y: auto; }
+#o-list li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid #8884; }
+.warn { border-left: 3px solid #e5b93c; padding-left: 10px; }

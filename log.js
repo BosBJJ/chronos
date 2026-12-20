@@ -93,11 +93,26 @@
   // Earlier versions saved a typed symbol.
   const currencyCode = (saved) => (CURRENCIES.includes(saved) ? saved : { '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR' }[saved] || 'USD');
 
+  // When a timed session began. Sessions saved without it work it back from the end.
+  const started = (e) => e.start || e.end - e.secs * 1000;
+  const hhmm = (time) => {
+    const d = new Date(time);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  };
+  const clock = (time) => new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const span = (e) => {
+    if (!e.end) return '';
+    // Say which day it ended if that wasn't the day it started.
+    const later = new Date(e.end).toDateString() !== new Date(started(e)).toDateString()
+      ? new Date(e.end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' : '';
+    return clock(started(e)) + ' to ' + later + clock(e.end);
+  };
+
   function csv(entries, activityName = (id) => id, showMethod = true) {
-    let rows = [['Date', 'Activity', 'Subject', 'Method', 'Hours', 'Currency', 'Hourly rate', 'Amount']].concat(
-      [...entries].sort((a, b) => a.date - b.date).map((e) => [day(e.date), activityName(e.activity), e.task, e.method,
+    let rows = [['Date', 'Start', 'End', 'Activity', 'Subject', 'Method', 'Hours', 'Currency', 'Hourly rate', 'Amount']].concat(
+      [...entries].sort((a, b) => a.date - b.date).map((e) => [day(e.date), e.end ? hhmm(started(e)) : '', e.end ? hhmm(e.end) : '', activityName(e.activity), e.task, e.method,
         (e.secs / 3600).toFixed(4), e.rate ? e.currency : '', e.rate || '', e.rate ? earned(e).toFixed(2) : '']));
-    if (!showMethod) rows = rows.map((row) => row.filter((_, column) => column !== 3)); // the Method column
+    if (!showMethod) rows = rows.map((row) => row.filter((_, column) => column !== 5)); // the Method column
     return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
   }
 
@@ -120,7 +135,7 @@
     const entries = (Array.isArray(saved.entries) ? saved.entries : []).map((e) => {
       const activity = e.activity || (e.type === 'focus' ? { Study: 'study', Work: 'work' }[e.category] || 'personal' : 'work');
       return {
-        id: e.id, activity, task: e.task || 'General', date: e.date, secs: e.secs,
+        id: e.id, activity, task: e.task || 'General', date: e.date, start: Number.isFinite(e.start) ? e.start : null, end: Number.isFinite(e.end) ? e.end : null, secs: e.secs,
         method: e.method || (e.type === 'focus' ? 'Focus timer' : 'Stopwatch'),
         rate: e.rate || null, currency: CURRENCIES.includes(e.currency) ? e.currency : currency,
       };
@@ -152,7 +167,103 @@
     return data;
   }
 
-  const api = { period, earned, totals, overTime, duration, day, csv, currencyCode, convertTotal, migrate, subjectNames, renameSubject };
+  // Deleting an activity keeps its time: sessions and subjects move to another one.
+  function removeActivity(data, id, to) {
+    for (const e of data.entries) if (e.activity === id) e.activity = to;
+    const there = new Set(data.subjects.filter((s) => s.activity === to).map((s) => s.name));
+    data.subjects = data.subjects.filter((s) => s.activity !== id || !there.has(s.name));
+    for (const s of data.subjects) if (s.activity === id) s.activity = to;
+    data.activities = data.activities.filter((a) => a.id !== id);
+    return data;
+  }
+
+  // ----- Backups -----
+  // mode "add" keeps yours where both have something, "update" takes the file's, "replace" drops yours.
+  function mergeList(mine, theirs, key, mode) {
+    if (mode === 'replace') return theirs.slice();
+    const result = new Map(mine.map((x) => [key(x), x]));
+    for (const x of theirs) if (mode === 'update' || !result.has(key(x))) result.set(key(x), x);
+    return [...result.values()];
+  }
+  const mergeMap = (mine, theirs, mode) => (mode === 'replace' ? Object.assign({}, theirs)
+    : mode === 'update' ? Object.assign({}, mine, theirs) : Object.assign({}, theirs, mine));
+
+  function mergeLog(mine, theirs, mode) {
+    // The same activity made on two devices has two ids, so match those by name.
+    const ids = new Map();
+    for (const a of theirs.activities) {
+      const same = mode !== 'replace' && mine.activities.find((m) => m.name.toLowerCase() === a.name.toLowerCase());
+      if (same) ids.set(a.id, same.id);
+    }
+    const local = (id) => ids.get(id) || id;
+    const moved = (list, field) => list.map((x) => Object.assign({}, x, { [field]: local(x[field]) }));
+    const keep = mode === 'add' ? mine : theirs;
+    return migrate({
+      currency: keep.currency, convert: keep.convert, range: keep.range,
+      activities: mergeList(mine.activities, moved(theirs.activities, 'id'), (a) => a.id, mode),
+      subjects: mergeList(mine.subjects, moved(theirs.subjects, 'activity'), (s) => s.activity + '|' + s.name, mode),
+      entries: mergeList(mine.entries, moved(theirs.entries, 'activity'), (e) => e.id, mode),
+    });
+  }
+
+  function mergeSettings(mine, theirs, mode) {
+    const result = {};
+    for (const name of ['custom', 'videos', 'events']) result[name] = mergeList(mine[name], theirs[name], (x) => x.id, mode);
+    for (const name of ['edits', 'sounds', 'stepSounds', 'subjects']) result[name] = mergeMap(mine[name], theirs[name], mode);
+    result.favorites = mergeList(mine.favorites, theirs.favorites, (id) => id, mode);
+    result.volume = mode === 'add' ? mine.volume : theirs.volume;
+    result.activity = mode === 'add' ? mine.activity : theirs.activity;
+    return result;
+  }
+
+  // Sessions from the file that ran at the same time as different ones here. Only timed sessions can
+  // be compared: "end" is when the timer stopped. Under a minute in common doesn't count.
+  function overlaps(mine, theirs) {
+    const have = new Set(mine.entries.map((e) => e.id));
+    const timed = mine.entries.filter((e) => e.end);
+    const shared = (a, b) => Math.min(a.end, b.end) - Math.max(started(a), started(b));
+    return theirs.entries.filter((t) => t.end && !have.has(t.id))
+      .map((t) => ({ theirs: t, mine: timed.filter((m) => shared(m, t) >= 60000) }))
+      .filter((clash) => clash.mine.length)
+      .sort((a, b) => a.theirs.end - b.theirs.end);
+  }
+
+  // Reads a backup file, keeping only what has the right shape. Returns null if it isn't one.
+  function readBackup(text) {
+    let file;
+    try { file = JSON.parse(text); } catch { return null; }
+    if (!file || file.app !== 'chronos' || !file.log || !file.settings) return null;
+    const list = (value, ok) => (Array.isArray(value) ? value.filter((x) => x && ok(x)) : []);
+    const map = (value, ok) => Object.fromEntries(Object.entries(value || {}).filter(([, v]) => ok(v)));
+    const str = (v) => typeof v === 'string' && v.length > 0;
+    const num = (v) => Number.isFinite(v);
+    const named = (x) => str(x.id) && str(x.name);
+    const steps = (x) => Array.isArray(x.steps) && x.steps.length > 0 && x.steps.every((s) => s && str(s.name) && num(s.secs) && s.secs > 0);
+    const s = file.settings;
+    const log = migrate({
+      currency: file.log.currency, convert: file.log.convert, range: file.log.range,
+      activities: list(file.log.activities, named),
+      subjects: list(file.log.subjects, (x) => str(x.activity) && str(x.name)),
+      entries: list(file.log.entries, (e) => str(e.id) && str(e.activity) && num(e.date) && num(e.secs) && e.secs > 0),
+    });
+    return {
+      saved: num(file.saved) ? file.saved : null,
+      log,
+      settings: {
+        custom: list(s.custom, (t) => named(t) && steps(t) && num(t.repeat) && (t.kind === 'main' || t.kind === 'reminder'))
+          .map((t) => Object.assign({}, t, { category: 'custom', desc: str(t.desc) ? t.desc : '' })),
+        videos: list(s.videos, (v) => named(v) && /^yt-[\w-]+$/.test(v.id)),
+        events: list(s.events, (e) => named(e) && num(e.at) && num(e.before)),
+        edits: map(s.edits, (t) => t && str(t.name) && steps(t) && num(t.repeat)),
+        sounds: map(s.sounds, str), stepSounds: map(s.stepSounds, str), subjects: map(s.subjects, str),
+        favorites: list(s.favorites, str),
+        volume: num(s.volume) ? s.volume : 70,
+        activity: str(s.activity) ? s.activity : 'study',
+      },
+    };
+  }
+
+  const api = { span, overlaps, mergeLog, mergeSettings, readBackup, removeActivity, period, earned, totals, overTime, duration, day, csv, currencyCode, convertTotal, migrate, subjectNames, renameSubject, onRename: () => {} };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
     return;
@@ -392,7 +503,7 @@
 
     $('log-empty').hidden = entries.length > 0;
     $('log-entries').replaceChildren(...entries.slice(0, limit).map((e) => el('li', {},
-      el('span', { textContent: [format(e.date, dated), all ? activity(e.activity, data).name : '', e.task, e.method, duration(e.secs),
+      el('span', { textContent: [format(e.date, dated), span(e), all ? activity(e.activity, data).name : '', e.task, e.method, duration(e.secs),
         e.rate ? money(earned(e), e.currency) + ' at ' + money(e.rate, e.currency) + '/h' : ''].filter(Boolean).join(' · ') }),
       el('button', { type: 'button', textContent: 'Edit', onclick: () => open({ entry: e }) }),
       el('button', { type: 'button', textContent: confirming === e.id ? 'Confirm delete' : 'Delete', onclick: () => {
@@ -421,8 +532,8 @@
     const data = load();
     const secs = entry ? entry.secs : session ? session.secs : 0;
     const source = entry || Object.assign({ activity: pick.activity || data.activities[0].id, task: pick.task, method: 'Added by hand' },
-      session, { date: Date.now() - secs * 1000 });
-    editing = { id: entry && entry.id, method: source.method, onSaved, onDiscard, onCancel };
+      session, { date: (session && session.start) || Date.now() - secs * 1000 });
+    editing = { id: entry && entry.id, method: source.method, start: source.start, end: source.end, secs, onSaved, onDiscard, onCancel };
     $('e-title').textContent = session ? title || 'Finish session' : entry ? 'Edit session' : 'Add session';
     $('e-activity').replaceChildren(...data.activities.map((a) => [a.id, a.name]).map(option));
     $('e-activity').value = activity(source.activity, data).id;
@@ -442,9 +553,15 @@
     const [y, m, d] = $('e-date').value.split('-').map(Number);
     const fail = (text) => { event.preventDefault(); $('e-error').textContent = text; };
     if (!y || secs < 1) return fail('Enter a date and at least 1 second.');
+    if ($('e-date').value > day(Date.now())) return fail("That date hasn't happened yet.");
     const data = load();
     const a = activity($('e-activity').value, data);
-    const item = {
+    // The time of day only still applies if the date wasn't moved.
+    const end = editing.end && [day(editing.end), day(started(editing))].includes($('e-date').value)
+      ? editing.end : null;
+    // A length longer than the gap between them can't belong to that start time.
+    const start = end && editing.start && end - editing.start >= secs * 1000 - 1000 ? editing.start : null;
+    const item = { start, end,
       id: editing.id || Date.now() + '-' + Math.random().toString(36).slice(2, 7),
       activity: a.id, task, secs, method: editing.method,
       date: new Date(y, m - 1, d, 12).getTime(),
@@ -480,8 +597,34 @@
     const money = el('span', { className: 'row' }, rate, currency);
     money.hidden = !a.paid;
     paid.onchange = () => { money.hidden = !paid.checked; };
-    const row = el('li', {}, name, el('label', {}, paid, ' Paid'), money);
-    row.read = () => ({ id: a.id, name: name.value.trim() || a.name, paid: paid.checked, rate: Number(rate.value) || null, currency: currency.value });
+    const settings = el('span', { className: 'row' }, name, el('label', {}, paid, ' Paid'), money);
+    const row = el('li', {}, settings);
+    let moveTo = null;
+    row.read = () => ({ id: a.id, moveTo, name: name.value.trim() || a.name, paid: paid.checked, rate: Number(rate.value) || null, currency: currency.value });
+    // Work, Study and Personal stay; the ones you added can go.
+    if (!DEFAULTS.some((d) => d.id === a.id)) {
+      const count = load().entries.filter((e) => e.activity === a.id).length;
+      const text = el('span', {});
+      const target = el('select', { ariaLabel: 'Move its sessions to' }, ...DEFAULTS.map((d) => option([d.id, activity(d.id).name])));
+      target.value = 'personal';
+      target.onchange = () => { moveTo = target.value; };
+      const asking = el('span', { className: 'row', hidden: true }, text, target,
+        el('button', { type: 'button', textContent: 'Keep it', onclick: () => mark(false) }));
+      const remove = el('button', { type: 'button', textContent: 'Delete', onclick: () => {
+        if (!load().activities.some((x) => x.id === a.id)) return row.remove(); // added just now, never saved
+        mark(true);
+      } });
+      const mark = (on) => {
+        moveTo = on ? target.value : null;
+        text.textContent = 'Delete ' + a.name + (count ? '? Move its ' + count + (count === 1 ? ' session' : ' sessions') + ' to' : ' when you press Save.');
+        target.hidden = !count;
+        asking.hidden = !on;
+        settings.hidden = on;
+        name.disabled = on; // so a blank name can't block Save
+      };
+      settings.append(remove);
+      row.append(asking);
+    }
     return row;
   }
 
@@ -499,8 +642,9 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const withoutMethod = (show, heads, rows) => (show ? [heads, rows] :
-    [heads, rows].map((part, i) => (i ? part.map((row) => row.filter((_, column) => column !== 3)) : part.filter((name) => name !== 'Method'))));
+  // Leaves columns out of a table by their headings.
+  const withoutColumns = (skip, heads, rows) => [heads.filter((name) => !skip.includes(name)),
+    rows.map((row) => row.filter((_, column) => !skip.includes(heads[column])))];
 
   // ----- What goes in the file -----
   const subjectKey = (e) => JSON.stringify([e.activity, e.task]);
@@ -545,8 +689,9 @@
       ...summary('Subject', (e) => nameOf(e.activity) + ': ' + e.task),
       ...(showMethod ? summary('Method', (e) => e.method) : []),
       el('h2', { textContent: 'Sessions' }),
-      table(...withoutMethod(showMethod, ['Date', 'Activity', 'Subject', 'Method', 'Time', 'Amount'], [...entries].sort((a, b) => a.date - b.date).map((e) =>
-        [day(e.date), nameOf(e.activity), e.task, e.method, duration(e.secs), e.rate ? money(earned(e), e.currency) : '']))));
+      table(...withoutColumns([showMethod ? '' : 'Method', entries.some((e) => e.end) ? '' : 'When'],
+        ['Date', 'When', 'Activity', 'Subject', 'Method', 'Time', 'Amount'], [...entries].sort((a, b) => a.date - b.date).map((e) =>
+        [day(e.date), span(e), nameOf(e.activity), e.task, e.method, duration(e.secs), e.rate ? money(earned(e), e.currency) : '']))));
     document.body.classList.add('printing');
     document.title = 'log-' + day(Date.now()); // the suggested file name
     window.print();
@@ -632,6 +777,7 @@
       const combined = subjectNames(load(), pick.activity, true).includes(next);
       const before = pick.task;
       change((d) => { renameSubject(d, pick.activity, before, next); });
+      api.onRename(pick.activity, before, next);
       pick.task = next;
       view(kind, offset);
       $('log-note').textContent = combined ? 'Combined with ' + next + '.' : 'Renamed.';
@@ -673,11 +819,33 @@
     };
     $('activities-form').onsubmit = () => {
       const rows = readRows().filter((a) => a.name);
-      change((d) => { d.activities = rows; });
+      // Two activities with one name couldn't be told apart, so the second gets a number.
+      const taken = new Set();
+      for (const a of rows) {
+        let name = a.name;
+        for (let n = 2; taken.has(name.toLowerCase()); n++) name = a.name + ' ' + n;
+        a.name = name;
+        taken.add(name.toLowerCase());
+      }
+      change((d) => {
+        d.activities = rows.map(({ moveTo, ...a }) => a);
+        for (const a of rows) if (a.moveTo) removeActivity(d, a.id, a.moveTo);
+      });
+      if (rows.some((a) => a.moveTo && a.id === pick.activity)) pick = { activity: '', task: '' };
+      render();
       if (onActivities) setTimeout(onActivities);
     };
     $('a-cancel').onclick = () => $('activities').close();
   }
 
-  root.TimeLog = Object.assign(api, { init, render, open, activities, activity, subjects: (id) => subjectNames(load(), id), addSubject, fillSubjects, manageActivities, NEW });
+  // The saved log, for backups. "restore" returns false if the browser couldn't save.
+  // "drop" holds the ids of overlapping sessions you chose not to keep, on each side.
+  function restore(theirs, mode, drop) {
+    const without = (log, ids) => Object.assign({}, log, { entries: log.entries.filter((e) => !ids || !ids.has(e.id)) });
+    return store(mergeLog(without(load(), drop && drop.mine), without(theirs, drop && drop.theirs), mode));
+  }
+
+  const clear = () => change((data) => { data.entries = []; data.subjects = []; });
+
+  root.TimeLog = Object.assign(api, { data: load, restore, clear, init, render, open, activities, activity, subjects: (id) => subjectNames(load(), id), addSubject, fillSubjects, manageActivities, NEW });
 })(this);

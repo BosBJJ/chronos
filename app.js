@@ -19,7 +19,10 @@
   state.reminders = state.reminders.filter((r) => r.timer.id !== 'quick');
   state.tab = state.tab || (state.favorites.length ? 'favorites' : 'focus');
 
+  let wiping = false; // set while erasing, so nothing gets saved again on the way out
+
   function save() {
+    if (wiping) return;
     try {
       localStorage.setItem(KEY, JSON.stringify(state));
     } catch {
@@ -101,6 +104,12 @@
     state.soundTarget = t.id;
     if (isFocus(t)) dropIdleFocus(t.id);
     if (t.kind === 'main') {
+      // A stopped timer with nothing to lose makes way for the one just picked.
+      const old = state.main;
+      if (old && old.timer.id !== t.id && !atRisk(old)) {
+        state.main = null;
+        if (old.timer.kind === 'reminder') state.reminders.push(old);
+      }
       state.selected = t.id;
       const twin = state.reminders.find((r) => r.timer.id === t.id);
       if (twin && (!state.main || state.main.done)) takeFromList(twin);
@@ -388,7 +397,8 @@
     const upcoming = t.steps[view.index + 1] || (t.repeat === 0 || view.cycle < t.repeat ? t.steps[0] : null);
     $('next').textContent = done ? '' : countUp ? (t.id === 'stopwatch' ? '' : 'Press "Take a break" when your focus fades') :
       upcoming ? 'Next: ' + upcoming.name + (upcoming.secs ? ', ' + E.format(upcoming.secs * 1000) : '') : 'Last step';
-    $('start').textContent = !run || done || notStarted(run) ? 'Start' : run.pausedAt === null ? 'Pause' : 'Resume';
+    $('start').textContent = !run || done || notStarted(run) ? 'Start' : run.pausedAt === null ? 'Pause' : run.away ? "I'm back" : 'Resume';
+    if (run && run.away) $('phase').textContent = 'Break over. Are you back?';
     $('break').hidden = !(run && countUp && !done && t.id !== 'stopwatch' && !notStarted(run));
     $('skip').hidden = !run || done || countUp;
     $('reset').hidden = !run;
@@ -425,6 +435,25 @@
     $('dim-phase').textContent = alertText || $('phase').textContent;
   }
 
+  // The timer a health or exercise card can line up with: the one on the clock, or else another
+  // running alongside. Not offered for timers whose time goes in the log, or once it's too late to match.
+  function syncLead(run) {
+    if (tracks(run) || run.timer.flow) return null;
+    const lead = runs().find((r) => r !== run && isRunning(r) && !r.timer.flow);
+    return lead && E.elapsed(lead, Date.now()) < run.timer.steps[0].secs * 1000 ? lead : null;
+  }
+
+  function syncUp(run) {
+    const lead = syncLead(run);
+    if (!lead) return;
+    unlockSound();
+    const now = Date.now();
+    Object.assign(run, E.createRun(find(run.timer.id) || run.timer, now));
+    run.stepStart = now - E.elapsed(lead, now);
+    status(run.timer.name + ' is in step with ' + lead.timer.name + '.');
+    changed();
+  }
+
   function renderReminders() {
     const now = Date.now();
     const list = $('reminders');
@@ -433,11 +462,11 @@
     $('stop-all').hidden = $('app').hidden || !runs().some(inProgress);
     $('start-all').hidden = $('app').hidden || !state.reminders.some((r) => !r.done && r.pausedAt !== null);
     // Rebuild only when the set of reminders or their buttons change, so clicks aren't lost.
-    const shape = state.reminders.map((r) => [r.timer.id, r.stepStart, r.done, r.pausedAt === null, canSave(r)].join()).join();
+    const shape = state.reminders.map((r) => [r.timer.id, r.stepStart, r.done, r.pausedAt === null, canSave(r), Boolean(syncLead(r))].join()).join();
     if (list.dataset.shape !== shape) {
       list.dataset.shape = shape;
       list.replaceChildren(...state.reminders.map((r) => {
-        const toggle = el('button', { type: 'button', textContent: r.done ? 'Restart' : r.pausedAt === null ? 'Pause' : notStarted(r) ? 'Start' : 'Resume', onclick: () => {
+        const toggle = el('button', { type: 'button', textContent: r.done ? 'Restart' : r.pausedAt === null ? 'Pause' : notStarted(r) ? 'Start' : r.away ? "I'm back" : 'Resume', onclick: () => {
           unlockSound();
           if (isFocus(r.timer) && (r.done || notStarted(r))) {
             if (busyFocus(r.timer.id)) return status('Stop your current focus timer first.');
@@ -478,17 +507,19 @@
         ];
         const move = el('button', { type: 'button', textContent: 'Move to clock', onclick: () => moveToClock(r) });
         toggle.className = 'primary';
+        const lead = syncLead(r);
+        const sync = lead ? [el('button', { type: 'button', textContent: 'Sync', title: 'Count in step with ' + lead.timer.name, onclick: () => syncUp(r) })] : [];
         // Name, step and a big time on top; the buttons underneath.
         return el('li', {},
           el('div', { className: 'info' }, el('strong', {}), el('span', { className: 'muted' }), el('em', {}), el('b', {})),
-          el('div', { className: 'row center' }, toggle, ...extra, move, drop));
+          el('div', { className: 'row center' }, toggle, ...sync, ...extra, move, drop));
       }));
     }
     state.reminders.forEach((r, i) => {
       const [name, step, coming, time] = list.children[i].firstChild.children;
       const countUp = E.isCountUp(r);
       name.textContent = r.timer.name;
-      const where = r.done ? 'Finished' : notStarted(r) ? 'Not started' : r.pausedAt !== null ? 'Paused' : '';
+      const where = r.done ? 'Finished' : notStarted(r) ? 'Not started' : r.away ? 'Are you back?' : r.pausedAt !== null ? 'Paused' : '';
       step.textContent = [countUp ? 'Counting up' : r.done ? '' : E.current(r).name, where, isEdited(r.timer) ? EDITED : '']
         .filter(Boolean).join(' · ');
       // Read together with the countdown under it: "Stand in 19:59".
@@ -540,7 +571,10 @@
   // Marks time as dealt with. A stopwatch goes back to zero; a focus timer keeps its place in its rounds.
   function clearTime(run, ms) {
     if (run.timer.id === 'stopwatch') restart(run);
-    else run.savedMs = (run.savedMs || 0) + ms;
+    else {
+      run.savedMs = (run.savedMs || 0) + ms;
+      run.began = run.pausedAt === null ? Date.now() : null; // the next session starts from here
+    }
   }
 
   // Saves the time and stops the timer, unless "keepGoing" is set. The timer is frozen while
@@ -550,6 +584,10 @@
     E.pause(run, Date.now());
     changed();
     const ms = unsaved(run);
+    // When it stopped, which may be before you pressed finish.
+    const end = run.done ? run.stepStart : run.pausedAt || Date.now();
+    // Timers already running before this was recorded have no true start, so it's left for the log to work out.
+    const start = run.began && end - run.began >= ms - 1000 ? run.began : null;
     const stopwatch = run.timer.id === 'stopwatch';
     const label = stopwatch && run.timer.name !== 'Stopwatch' ? run.timer.name : '';
     const settle = (message) => {
@@ -564,7 +602,7 @@
     };
     L.open({
       title: keepGoing ? 'Save your time' : 'Finish session',
-      session: { activity: state.activity, task: currentSubject() || label, method: stopwatch ? 'Stopwatch' : run.timer.name, secs: Math.floor(ms / 1000) },
+      session: { activity: state.activity, task: currentSubject() || label, method: stopwatch ? 'Stopwatch' : run.timer.name, secs: Math.floor(ms / 1000), start, end },
       onSaved: () => settle('Saved to your log.'),
       onDiscard: () => settle('Time discarded.'),
       onCancel: () => { if (wasRunning) E.resume(run, Date.now()); changed(); },
@@ -585,6 +623,8 @@
   function renderDoing() {
     const list = L.activities();
     if (!list.some((a) => a.id === state.activity)) state.activity = list[0].id;
+    // A subject that has since been archived stops being selected.
+    if (currentSubject() && !L.subjects(state.activity).includes(currentSubject())) state.subjects[state.activity] = '';
     $('activity').replaceChildren(...list.map((a) => el('option', { value: a.id, textContent: a.name })));
     $('activity').value = state.activity;
     const select = $('subject');
@@ -766,6 +806,7 @@
   }
 
   function showView(view) {
+    if (view === 'app') renderDoing(); // the log may have renamed or archived a subject
     if (view === 'guide') renderGuide();
     if (view === 'log') window.TimeLog.render();
     $('guide').hidden = view !== 'guide';
@@ -810,6 +851,7 @@
     sections.push(
       el('h2', { textContent: 'Your own' }),
       entry('Stopwatch', 'Counts up from zero alongside your other timers. Add one, then press Start or "Start all timers".'),
+      entry("I'm back", 'After a break of 15 minutes or more, a focus timer waits until you press "I\'m back", so time away from your desk isn\'t counted.'),
       entry('Activities and your log', 'Choose Work, Study, Personal or your own under "I\'m doing", and a subject if you like. Focus timers and stopwatches track your work time, leaving out breaks. Press "Finish session" to stop the timer and file it, then look back under "Log".'),
       entry('Events', 'Add a meeting or appointment with a reminder beforehand. If your next work block would run past the reminder, you\'ll be offered a shorter one.'),
       entry('Custom timer', 'Build your own steps in the Custom tab, and choose whether it repeats.'));
@@ -844,9 +886,9 @@
       const step = event.to ? event.to.name : 'Finished';
       // A short cue between steps of quiet timers, unless you gave the step its own sound.
       if (t.quiet && event.to && !state.stepSounds[stepKey(t.id, step)]) { cueOnly = true; continue; }
-      messages.push(t.name + ': ' + (event.to ? 'time for ' + event.to.name.toLowerCase() : 'finished'));
+      messages.push(t.name + ': ' + (event.wait ? 'break is over. Press "I\'m back" to carry on' : event.to ? 'time for ' + event.to.name.toLowerCase() : 'finished'));
       const id = soundForStep(t.id, step);
-      if (id.startsWith('yt-')) video = video || { id, run };
+      if (id.startsWith('yt-')) video = video || { id, run: event.wait ? undefined : run }; // a held timer would cut it off
       else soundId = soundId || id;
     }
     if (soundId && Date.now() - lastSound > 1500) {
@@ -1336,15 +1378,28 @@
   };
   $('b-add').onclick = () => $('b-steps').append(stepRow({ name: '', secs: 60 }));
   $('b-cancel').onclick = () => $('builder').close();
-  $('b-delete').onclick = () => {
-    state.custom = state.custom.filter((t) => t.id !== editing);
-    state.favorites = state.favorites.filter((id) => id !== editing);
-    state.reminders = state.reminders.filter((r) => r.timer.id !== editing);
-    if (state.main && state.main.timer.id === editing) state.main = null;
-    if (state.selected === editing) state.selected = 'pomodoro';
+  function deleteTimer(id) {
+    state.custom = state.custom.filter((t) => t.id !== id);
+    state.favorites = state.favorites.filter((other) => other !== id);
+    state.reminders = state.reminders.filter((r) => r.timer.id !== id);
+    if (state.main && state.main.timer.id === id) state.main = null;
+    if (state.selected === id) state.selected = 'pomodoro';
     state.soundTarget = state.selected;
-    $('builder').close();
     changed();
+  }
+  $('b-delete').onclick = () => {
+    const id = editing;
+    const name = find(id).name;
+    const lost = () => runs().filter((r) => r.timer.id === id && atRisk(r));
+    $('builder').close();
+    // Each unlogged copy gets the "Finish session" form before the timer goes.
+    const saveThenDelete = () => {
+      const next = lost().find(canSave);
+      if (next) finishSession(next, saveThenDelete);
+      else deleteTimer(id);
+    };
+    ask({ title: 'Delete ' + name + '?', runs: lost(), verb: 'delete', keep: 'Cancel', save: saveThenDelete, go: () => deleteTimer(id) });
+    if (!lost().length) $('sw-text').textContent = 'This removes the timer for good.';
   };
   $('builder-form').onsubmit = (event) => {
     const steps = [...$('b-steps').children].map((row) => {
@@ -1386,9 +1441,146 @@
     changed();
   };
 
+  // ---------- Backup ----------
+  const KEPT = ['favorites', 'custom', 'edits', 'sounds', 'stepSounds', 'videos', 'events', 'volume', 'activity', 'subjects'];
+  const settings = () => Object.fromEntries(KEPT.map((name) => [name, state[name]]));
+  const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  let incoming = null;
+  let clashes = [];
+
+  $('backup-save').onclick = () => {
+    const file = { app: 'chronos', saved: Date.now(), log: L.data(), settings: settings() };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: 'application/json' }));
+    el('a', { href: url, download: 'chronos-backup-' + L.day(Date.now()) + '.json' }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    $('backup-note').textContent = 'Backup downloaded.';
+  };
+
+  $('backup-load').onclick = () => $('backup-file').click();
+  $('backup-file').onchange = async () => {
+    const file = $('backup-file').files[0];
+    $('backup-file').value = '';
+    if (!file) return;
+    incoming = file.size < 20e6 ? L.readBackup(await file.text().catch(() => '')) : null;
+    if (!incoming) {
+      $('backup-note').textContent = "That isn't a Chronos backup file.";
+      return;
+    }
+    $('backup-note').textContent = '';
+    $('r-text').textContent = (incoming.saved ? 'Saved ' + new Date(incoming.saved).toLocaleString() + '. ' : '') + 'It has ' +
+      [count(incoming.log.entries.length, 'session'), count(incoming.settings.custom.length, 'custom timer'),
+        count(incoming.settings.events.length, 'event')].join(', ') + '.';
+    clashes = L.overlaps(L.data(), incoming.log);
+    $('r-warn').hidden = !clashes.length;
+    $('r-warn').textContent = 'Warning: ' + count(clashes.length, 'session') + ' in the file ran at the same time as ' +
+      'something already here. If you add or update, you can choose which to keep.';
+    $('r-replace').textContent = 'Replace';
+    $('restore').showModal();
+  };
+
+  function restore(mode, drop) {
+    const before = new Set(L.data().entries.map((e) => e.id));
+    $('restore').close();
+    if (!L.restore(incoming.log, mode, drop)) {
+      $('backup-note').textContent = "Your browser couldn't save this. Its storage may be full or turned off.";
+      return;
+    }
+    Object.assign(state, L.mergeSettings(settings(), incoming.settings, mode));
+    // Events that have gone by shouldn't all go off now.
+    for (const e of state.events) if (e.at <= Date.now()) e.done = e.warned = true;
+    $('volume').value = state.volume;
+    incoming = null;
+    changed();
+    L.render();
+    const after = L.data().entries;
+    $('backup-note').textContent = mode === 'replace' ? 'Replaced with the backup: ' + count(after.length, 'session') + '.'
+      : 'Done. ' + count(after.filter((e) => !before.has(e.id)).length, 'new session') + ' brought in.';
+  }
+
+  // One line per overlap, each with its own choice.
+  let picking = 'add';
+  const describe = (who, e) => el('div', {}, who + ': ' + e.task + ', ' + e.method + ', ' +
+    L.span(e) + ' (' + L.duration(e.secs) + ')');
+  function pickOverlaps(mode) {
+    if (!clashes.length) return restore(mode);
+    picking = mode;
+    $('restore').close();
+    $('o-list').replaceChildren(...clashes.map((clash) => {
+      const pick = el('select', {}, ...[['both', 'Keep both'], ['mine', 'Keep what\'s here'], ['theirs', "Keep the file's"]]
+        .map(([value, textContent]) => el('option', { value, textContent })));
+      pick.setAttribute('aria-label', 'Which to keep');
+      return el('li', {}, el('strong', { textContent: new Date(clash.theirs.end).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) }),
+        ...clash.mine.map((m) => describe('Here', m)), describe('File', clash.theirs), pick);
+    }));
+    $('overlap').showModal();
+  }
+  const picks = () => [...$('o-list').querySelectorAll('select')];
+  for (const value of ['both', 'mine', 'theirs']) $('o-' + value).onclick = () => picks().forEach((p) => { p.value = value; });
+  $('o-go').onclick = () => {
+    const drop = { mine: new Set(), theirs: new Set() };
+    picks().forEach((p, i) => {
+      if (p.value === 'mine') drop.theirs.add(clashes[i].theirs.id);
+      if (p.value === 'theirs') for (const m of clashes[i].mine) drop.mine.add(m.id);
+    });
+    $('overlap').close();
+    restore(picking, drop);
+  };
+  $('o-cancel').onclick = () => $('overlap').close();
+  $('r-add').onclick = () => pickOverlaps('add');
+  $('r-update').onclick = () => pickOverlaps('update');
+  // Replacing can't be undone, so it takes a second press.
+  $('r-replace').onclick = () => {
+    if ($('r-replace').textContent === 'Replace') $('r-replace').textContent = 'Confirm replace';
+    else restore('replace');
+  };
+  $('r-cancel').onclick = () => $('restore').close();
+
+  // Removing many things can't be undone, so each choice takes a second press.
+  const WIPES = { 'w-log': 'Clear log', 'w-all': 'Erase everything' };
+  const unconfirmed = () => { for (const id in WIPES) $(id).textContent = WIPES[id]; };
+  const confirmed = (id, action) => {
+    $(id).onclick = () => {
+      if ($(id).textContent === WIPES[id]) {
+        unconfirmed();
+        $(id).textContent = 'Press again';
+      } else action();
+    };
+  };
+  $('wipe-open').onclick = () => {
+    unconfirmed();
+    $('w-text').textContent = 'You have ' + count(L.data().entries.length, 'session') + " in your log. This can't be undone.";
+    $('wipe').showModal();
+  };
+  confirmed('w-log', () => {
+    $('wipe').close();
+    if (!L.clear()) {
+      $('backup-note').textContent = "Your browser couldn't save this. Its storage may be full or turned off.";
+      return;
+    }
+    state.subjects = {};
+    changed();
+    L.render();
+    $('backup-note').textContent = 'Log cleared.';
+  });
+  confirmed('w-all', () => {
+    wiping = true;
+    state.main = null;
+    state.reminders = [];
+    state.events = [];
+    localStorage.removeItem(KEY);
+    localStorage.removeItem(KEY + '-log');
+    location.reload();
+  });
+  $('w-backup').onclick = () => $('backup-save').click();
+  $('w-cancel').onclick = () => $('wipe').close();
+
   // ---------- Start up ----------
   $('v-date').value = window.TimeLog.day(Date.now());
   window.TimeLog.init();
+  window.TimeLog.onRename = (activity, before, next) => {
+    if (state.subjects[activity] === before) state.subjects[activity] = next;
+    save();
+  };
   renderDoing();
   showView(state.seenGuide ? 'app' : 'guide');
   renderPicker();

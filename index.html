@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Chronos</title>
   <link rel="icon" id="favicon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=43">
+  <link rel="stylesheet" href="style.css?v=53">
 </head>
 <body>
   <main>
@@ -97,7 +97,17 @@
         <p id="log-note" class="muted" role="status"></p>
       </section>
       </div>
-      <p class="muted foot">Your log is saved only in this browser. Clearing browsing data erases it, so export a copy now and then.</p>
+      <section class="box foot">
+        <h2>Backup</h2>
+        <p class="muted">Everything is saved only in this browser, and clearing browsing data erases it. A backup keeps your log, your timers, settings and events in one file, so you can restore them or move to another device. Uploaded sound files aren't included.</p>
+        <div class="row">
+          <button id="backup-save" type="button">Download backup</button>
+          <button id="backup-load" type="button">Upload backup</button>
+          <input id="backup-file" type="file" accept=".json,application/json" hidden>
+          <button id="wipe-open" type="button">Start fresh</button>
+        </div>
+        <p id="backup-note" class="muted" role="status"></p>
+      </section>
     </div>
 
     <div id="guide" hidden>
@@ -231,6 +241,32 @@
     </div>
   </dialog>
 
+  <dialog id="restore">
+    <h2>Upload backup</h2>
+    <p id="r-text"></p>
+    <p id="r-warn" class="warn" hidden></p>
+    <div class="choice"><button id="r-add" class="primary" type="button">Add</button><span>Brings in what you don't have. Yours stays as it is.</span></div>
+    <div class="choice"><button id="r-update" type="button">Update</button><span>Brings in what you don't have, and where both have the same item, uses the file's.</span></div>
+    <div class="choice"><button id="r-replace" type="button">Replace</button><span>Removes what's here and uses only the file.</span></div>
+    <div class="row"><button id="r-cancel" type="button">Cancel</button></div>
+  </dialog>
+
+  <dialog id="overlap">
+    <h2>Sessions at the same time</h2>
+    <p>Keeping both counts that time twice.</p>
+    <div class="row"><span>Set all:</span><button id="o-both" type="button">Both</button><button id="o-mine" type="button">What's here</button><button id="o-theirs" type="button">The file's</button></div>
+    <ul id="o-list"></ul>
+    <div class="row"><button id="o-go" class="primary" type="button">Continue</button><button id="o-cancel" type="button">Cancel</button></div>
+  </dialog>
+
+  <dialog id="wipe">
+    <h2>Start fresh</h2>
+    <p id="w-text"></p>
+    <div class="choice"><button id="w-log" type="button">Clear log</button><span>Removes every session and subject. Timers, events and settings stay.</span></div>
+    <div class="choice"><button id="w-all" type="button">Erase everything</button><span>Also removes your custom timers, favorites, events and settings, and stops any running timers. Uploaded sound files stay.</span></div>
+    <div class="row"><button id="w-backup" type="button">Download backup first</button><button id="w-cancel" type="button">Cancel</button></div>
+  </dialog>
+
   <dialog id="entry">
     <form id="entry-form" method="dialog">
       <h2 id="e-title">Finish session</h2>
@@ -319,11 +355,11 @@
     </form>
   </dialog>
 
-  <script src="engine.js?v=43"></script>
-  <script src="sounds.js?v=43"></script>
-  <script src="guide.js?v=43"></script>
-  <script src="youtube.js?v=43"></script>
-  <script src="log.js?v=43"></script>
-  <script src="app.js?v=43"></script>
+  <script src="engine.js?v=53"></script>
+  <script src="sounds.js?v=53"></script>
+  <script src="guide.js?v=53"></script>
+  <script src="youtube.js?v=53"></script>
+  <script src="log.js?v=53"></script>
+  <script src="app.js?v=53"></script>
 </body>
 </html>

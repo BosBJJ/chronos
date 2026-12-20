@@ -64,3 +64,62 @@ test('a stopwatch counts up, holds while paused, and never alerts', () => {
   E.pause(run, 2 * MIN);
   assert.strictEqual(E.elapsed(run, 9 * MIN), 2 * MIN);
 });
+
+test('an event alerts at the reminder and again at its time, once each', () => {
+  const events = [{ at: 60 * MIN, before: 15 }];
+  assert.deepStrictEqual(E.dueEvents(events, 44 * MIN), []);
+  assert.strictEqual(E.dueEvents(events, 45 * MIN)[0].type, 'reminder');
+  assert.deepStrictEqual(E.dueEvents(events, 50 * MIN), []);
+  assert.strictEqual(E.dueEvents(events, 60 * MIN)[0].type, 'time');
+  assert.deepStrictEqual(E.dueEvents(events, 90 * MIN), []);
+});
+
+test('after sleeping through both, only the event itself alerts', () => {
+  assert.deepStrictEqual(E.dueEvents([{ at: MIN, before: 1 }], 5 * MIN).map((d) => d.type), ['time']);
+});
+
+test('shortening a block affects that round only', () => {
+  const run = E.createRun(preset('52-17'), 0);
+  run.shorten = { index: 0, cycle: 1, secs: 600 };
+  assert.strictEqual(E.tick(run, 10 * MIN).length, 1);
+  E.tick(run, 27 * MIN);
+  assert.strictEqual(run.cycle, 2);
+  assert.strictEqual(E.remaining(run, 27 * MIN), 52 * MIN);
+});
+
+test('focused time counts work, not breaks or pauses', () => {
+  const run = E.createRun(preset('pomodoro'), 0);
+  E.tick(run, 60 * MIN); // two full rounds
+  assert.strictEqual(E.focused(run, 60 * MIN), 50 * MIN);
+  E.pause(run, 67 * MIN);
+  assert.strictEqual(E.focused(run, 90 * MIN), 57 * MIN);
+  E.skip(run, 90 * MIN);
+  assert.strictEqual(E.focused(run, 90 * MIN), 57 * MIN);
+});
+
+test('flowtime counts the focus stretch even if paused before the break', () => {
+  const run = E.createRun(preset('flowtime'), 0);
+  E.pause(run, 20 * MIN);
+  E.takeBreak(run, 40 * MIN);
+  assert.strictEqual(E.focused(run, 40 * MIN), 20 * MIN);
+});
+
+test("a focus timer holds after a long break until you're back", () => {
+  const E = require('../engine.js');
+  const run = E.createRun(E.PRESETS.find((t) => t.id === 'pomodoro'), 0);
+  E.tick(run, 9 * 3600000);
+  assert.deepStrictEqual([run.cycle, run.index, run.away], [2, 0, true]);
+  assert.strictEqual(E.focused(run, 9 * 3600000), 100 * 60000);
+  E.resume(run, 9 * 3600000);
+  assert.strictEqual(run.away, undefined);
+  assert.strictEqual(E.remaining(run, 9 * 3600000), 25 * 60000);
+});
+
+test('remembers when you really started, pauses and waiting aside', () => {
+  const run = E.createRun(E.PRESETS.find((t) => t.id === 'pomodoro'), 0);
+  E.pause(run, 0);
+  E.resume(run, 5000); // waited before starting
+  E.pause(run, 10000);
+  E.resume(run, 60000);
+  assert.strictEqual(run.began, 5000);
+});

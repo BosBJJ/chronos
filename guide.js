@@ -1,4 +1,5 @@
 // Plain-language explanation of each preset, shown on the guide page.
+// Focus timers wait for "I'm back" after a break of 15 minutes or more.
 window.GUIDE = {
   pomodoro: 'For getting started and staying on task. Work 25 minutes, rest 5, and take a 15 minute break after the fourth round.',
   '52-17': 'For longer stretches of work. Work 52 minutes, then step away for 17.',

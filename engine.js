@@ -51,7 +51,7 @@
   const copy = (value) => JSON.parse(JSON.stringify(value));
 
   function createRun(source, now) {
-    return { timer: copy(source), index: 0, cycle: 1, stepStart: now, pausedAt: null, done: false };
+    return { timer: copy(source), index: 0, cycle: 1, stepStart: now, pausedAt: null, done: false, began: now };
   }
 
   // One block can be shortened (to finish before an event) without changing later rounds.
@@ -87,16 +87,28 @@
     return { from, to: run.done ? null : current(run), at };
   }
 
+  const endsLongBreak = (timer, step) => (timer.category === 'focus' || (timer.category === 'custom' && timer.kind === 'main')) &&
+    /break|episode/i.test(step.name) && step.secs >= 15 * 60;
+
   // Catch the run up to "now". After sleep this can return many events.
   function tick(run, now) {
     const events = [];
     while (!run.done && run.pausedAt === null && !isCountUp(run) && events.length < 100000) {
       const end = run.stepStart + current(run).secs * 1000;
       if (now < end) break;
-      events.push(advance(run, end));
+      const event = advance(run, end);
+      events.push(event);
+      // After a long break, a work timer holds until you say you're back, so an empty chair isn't counted.
+      if (!run.done && endsLongBreak(run.timer, event.from)) {
+        run.pausedAt = end;
+        run.away = event.wait = true;
+      }
     }
     return events;
   }
+
+  // "began" is when you really started, for the log. Waiting on the clock beforehand doesn't count.
+  const untouched = (run) => run.pausedAt === run.stepStart && run.index === 0 && run.cycle === 1;
 
   function pause(run, now) {
     if (run.pausedAt === null) run.pausedAt = now;
@@ -104,12 +116,15 @@
 
   function resume(run, now) {
     if (run.pausedAt === null) return;
+    if (!run.began || untouched(run)) run.began = now;
     run.stepStart += now - run.pausedAt;
     run.pausedAt = null;
+    delete run.away;
   }
 
   function skip(run, now) {
     const wasPaused = run.pausedAt !== null;
+    if (untouched(run)) run.began = null;
     const event = advance(run, now);
     if (wasPaused) run.pausedAt = now;
     return event;
