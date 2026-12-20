@@ -2,8 +2,7 @@
 
 ## Try it
 
-<!-- Replace both web addresses on the next line with your GitHub Pages link. -->
-**[https://YOUR-USERNAME.github.io/YOUR-REPOSITORY/](https://YOUR-USERNAME.github.io/YOUR-REPOSITORY/)**
+**[Launch Chronos](https://bosbjj.github.io/chronos/)**
 
 Focus, break, exercise and breathing timers on one page, with a log of where your time went. It runs in your browser: no account, no install and no build step.
 
