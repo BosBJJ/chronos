@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ultimate Timer</title>
+  <title>Chronos</title>
   <link rel="icon" id="favicon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
   <main>
-    <header><h1>Ultimate Timer</h1><button id="help" type="button">Help</button></header>
+    <header><h1>Chronos</h1><div class="row"><button id="log-open" type="button">Log</button><button id="help" type="button">Help</button></div></header>
     <div id="resume" class="banner" hidden>Your browser needs a click before it can play sound. <button id="resume-btn">Click to resume sound</button></div>
     <div id="alert" class="banner" role="alert" hidden><span id="alert-text"></span> <button id="alert-ok">Got it</button></div>
 
@@ -19,31 +19,124 @@
       <div class="row center"><button id="stop-video" type="button">Close video</button></div>
     </section>
 
+    <div id="log" hidden>
+      <h2>Log</h2>
+      <div class="box">
+        <div class="row">
+          <label>Activity <select id="log-activity"></select></label>
+          <label id="log-subject-label">Subject <select id="log-subject"></select></label>
+        </div>
+        <div class="row">
+          <button id="log-week" type="button">Week</button>
+          <button id="log-month" type="button">Month</button>
+          <button id="log-custom" type="button">Custom</button>
+          <button id="log-class" type="button">Start to end</button>
+          <button id="log-all" type="button">All dates</button>
+        </div>
+        <div class="row">
+          <button id="log-prev" type="button" aria-label="Earlier">◀</button>
+          <b id="log-period"></b>
+          <button id="log-next" type="button" aria-label="Later">▶</button>
+        </div>
+        <div id="log-range" hidden>
+          <div class="row">
+            <label>From <input id="log-from" type="date"></label>
+            <label>To <input id="log-to" type="date"></label>
+          </div>
+          <p id="log-range-error" class="error" role="alert"></p>
+        </div>
+        <div class="row totals">
+          <div><span class="muted">Time</span><b id="log-hours"></b></div>
+          <div><span class="muted">Sessions</span><b id="log-count"></b></div>
+          <div class="money-only"><span class="muted">Earned</span><b id="log-money"></b></div>
+        </div>
+        <div class="row money-only">
+          <label>Convert total to <select id="log-convert"></select></label>
+          <b id="log-converted" role="status"></b>
+        </div>
+        <p id="log-rate-note" class="muted" hidden>Converted totals are estimates. Rates update once a day, currencies move, and your bank or payment service uses its own rate, so check a live rate (on Google, for example) before you bill anyone.
+          <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a></p>
+      </div>
+      <details id="log-subject-tools" class="box">
+        <summary>Settings for <b id="s-title"></b></summary>
+        <div class="row">
+          <label>Starts <input id="s-from" type="date"></label>
+          <label>Ends <input id="s-to" type="date"></label>
+        </div>
+        <div class="row">
+          <label>Name <input id="s-name" maxlength="60"></label>
+          <button id="s-rename" type="button">Rename or combine</button>
+        </div>
+        <div class="row"><label><input id="s-archived" type="checkbox"> Archived (hidden when picking a subject)</label></div>
+      </details>
+      <section class="box">
+        <h2 id="log-tasks-title">By activity</h2>
+        <ul id="log-tasks" class="lines"></ul>
+      </section>
+      <section class="box">
+        <h2 id="log-over-title">By week</h2>
+        <ul id="log-over"></ul>
+      </section>
+      <section class="box">
+        <h2>By method</h2>
+        <ul id="log-methods" class="lines"></ul>
+      </section>
+      <section class="box">
+        <h2>Sessions</h2>
+        <p id="log-empty" class="muted">Nothing here yet. Run a focus timer or stopwatch and press "Finish session", or add one by hand.</p>
+        <ul id="log-entries" class="lines"></ul>
+        <button id="log-more" type="button">Show more</button>
+        <div class="row">
+          <button id="log-add" type="button" class="primary">Add session</button>
+          <button id="log-export" type="button">Export</button>
+          <label class="money-only">Default currency <select id="log-currency"></select></label>
+        </div>
+        <p id="log-note" class="muted" role="status"></p>
+      </section>
+      <p class="muted">Your log is saved only in this browser. Clearing browsing data erases it, so export a copy now and then.</p>
+    </div>
+
     <div id="guide" hidden>
-      <p>Add any timers you like the look of. They join your current timers under "Running alongside" and wait until you start them.</p>
+      <p>Add any timers you like the look of. They join your current timers under "Running alongside" and wait until you start them. You can have one focus timer at a time, plus as many health reminders as you like.</p>
       <button class="primary back" type="button">Go to the timers</button>
       <div id="guide-list"></div>
       <div id="guide-bar"><span id="picked" role="status"></span><button class="primary back" type="button">Go to the timers</button></div>
     </div>
 
     <div id="app">
+    <div class="box doing">
+      <div class="row">
+        <label>I'm doing <select id="activity"></select></label>
+        <label>Subject <select id="subject"></select></label>
+        <input id="subject-new" maxlength="60" placeholder="New subject, then Enter" aria-label="New subject" hidden>
+        <button id="manage" type="button">Manage</button>
+      </div>
+    </div>
+    <p id="next-event" class="box" hidden></p>
+    <div id="fit" class="banner" hidden>
+      <span id="fit-text"></span>
+      <button id="fit-yes" type="button">Shorten it</button>
+      <button id="fit-no" type="button">Keep it</button>
+    </div>
     <nav id="tabs" aria-label="Timer categories"></nav>
     <div id="cards"></div>
 
     <section id="panel" class="box">
-      <p id="panel-empty" class="muted" hidden>No timer on the clock. Pick one above.</p>
+      <p id="panel-empty" class="muted" hidden>No timer on the clock. Open a tab above to pick one.</p>
       <div id="panel-body">
       <div id="timer-name" class="muted"></div>
       <div id="circle" hidden></div>
       <div id="phase"></div>
       <div id="time">00:00</div>
       <div id="next" class="muted"></div>
+      <div id="focused" hidden></div>
       <div class="row center">
         <button id="start" class="primary">Start</button>
         <button id="break" hidden>Take a break</button>
         <button id="skip">Skip</button>
         <button id="reset">Reset</button>
-        <button id="customize">Customize</button>
+        <button id="save-time" hidden>Finish session</button>
+        <button id="customize">Edit</button>
         <button id="remove">Remove</button>
       </div>
       <div id="switch" class="row center" hidden><button id="switch-btn"></button></div>
@@ -64,6 +157,20 @@
         <input id="q-name" maxlength="40" placeholder="Label (optional)" aria-label="Stopwatch label">
         <button class="primary">Add stopwatch</button>
       </form>
+    </section>
+
+    <section class="box">
+      <h2>Events</h2>
+      <ul id="events" class="lines"></ul>
+      <form id="event-form" class="row">
+        <input id="v-name" maxlength="40" placeholder="Event, like Meeting" aria-label="Event name" required>
+        <input id="v-date" type="date" aria-label="Event date" required>
+        <input id="v-time" type="time" aria-label="Event time" required>
+        <label>Remind me <input id="v-before" type="number" min="0" max="1440" value="15" required> minutes before</label>
+        <button class="primary">Add event</button>
+      </form>
+      <p id="v-note" class="error" role="alert"></p>
+      <p class="muted">Choose event sounds under "Sound and alerts", by picking Events. Events only alert while this page is open and your device is awake.</p>
     </section>
 
     <section class="box">
@@ -90,11 +197,62 @@
 
   <div id="dimmer" hidden><div id="dim-time"></div><div id="dim-phase"></div><div>Tap to exit</div></div>
 
+  <dialog id="entry">
+    <form id="entry-form" method="dialog">
+      <h2 id="e-title">Finish session</h2>
+      <label>Activity <select id="e-activity"></select></label>
+      <label>Subject <select id="e-task"></select> <input id="e-new" maxlength="60" placeholder="New subject" aria-label="New subject" hidden></label>
+      <label>Date <input id="e-date" type="date" required></label>
+      <div class="step-row">
+        <input id="e-hours" type="number" min="0" max="999" required aria-label="Hours">h
+        <input id="e-mins" type="number" min="0" max="59" required aria-label="Minutes">m
+        <input id="e-secs" type="number" min="0" max="59" required aria-label="Seconds">s
+      </div>
+      <label class="e-money">Hourly rate <input id="e-rate" type="number" min="0" step="0.01"></label>
+      <label class="e-money">Currency <select id="e-currency"></select></label>
+      <p id="e-error" class="error"></p>
+      <div class="row">
+        <button class="primary">Save</button>
+        <button type="button" id="e-discard">Discard time</button>
+        <button type="button" id="e-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="activities">
+    <form id="activities-form" method="dialog">
+      <h2>Activities</h2>
+      <p class="muted">Paid activities ask for an hourly rate. Set it here once.</p>
+      <ul id="a-list"></ul>
+      <button type="button" id="a-add">Add activity</button>
+      <div class="row">
+        <button class="primary">Save</button>
+        <button type="button" id="a-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="export">
+    <form id="export-form" method="dialog">
+      <h2>Export time log</h2>
+      <label>Include <select id="x-range"><option value="period">The period shown</option><option value="all">Everything</option></select></label>
+      <label>Save as <select id="x-format"><option value="pdf">PDF</option><option value="csv">CSV (spreadsheet)</option><option value="both">Both</option></select></label>
+      <p class="muted">For a PDF, your browser's print screen opens. Choose "Save as PDF" there.</p>
+      <p id="x-error" class="error"></p>
+      <div class="row">
+        <button class="primary">Export</button>
+        <button type="button" id="x-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="report"></div>
+
   <dialog id="builder">
     <form id="builder-form" method="dialog">
-      <h2>Custom timer</h2>
+      <h2 id="b-title">New timer</h2>
       <label>Name <input id="b-name" maxlength="40" required></label>
-      <label>Type
+      <label id="b-kind-label">Type
         <select id="b-kind">
           <option value="main">Main timer (one at a time)</option>
           <option value="reminder">Reminder (runs alongside)</option>
@@ -105,17 +263,20 @@
       <label>Repeat (0 = forever) <input id="b-repeat" type="number" min="0" max="999" value="0" required></label>
       <p id="b-error" class="error"></p>
       <div class="row">
-        <button class="primary" value="save">Save</button>
+        <button class="primary" id="b-save" value="save">Save</button>
+        <button id="b-copy" value="copy" hidden>Save as custom</button>
         <button type="button" id="b-cancel">Cancel</button>
+        <button type="button" id="b-restore" hidden>Restore original</button>
         <button type="button" id="b-delete" hidden>Delete timer</button>
       </div>
     </form>
   </dialog>
 
-  <script src="engine.js?v=2"></script>
-  <script src="sounds.js?v=2"></script>
-  <script src="guide.js?v=2"></script>
-  <script src="youtube.js?v=2"></script>
-  <script src="app.js?v=2"></script>
+  <script src="engine.js?v=26"></script>
+  <script src="sounds.js?v=26"></script>
+  <script src="guide.js?v=26"></script>
+  <script src="youtube.js?v=26"></script>
+  <script src="log.js?v=26"></script>
+  <script src="app.js?v=26"></script>
 </body>
 </html>
