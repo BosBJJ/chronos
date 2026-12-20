@@ -78,8 +78,11 @@
 
   function choose(t) {
     state.soundTarget = t.id;
-    if (t.kind === 'main') state.selected = t.id;
-    else if (!runs().some((r) => r.timer.id === t.id)) state.reminders.push(waiting(t));
+    if (t.kind === 'main') {
+      state.selected = t.id;
+      const twin = state.reminders.find((r) => r.timer.id === t.id);
+      if (twin && (!state.main || state.main.done)) takeFromList(twin);
+    } else if (!runs().some((r) => r.timer.id === t.id)) state.reminders.push(waiting(t));
     changed();
   }
 
@@ -333,6 +336,10 @@
 
   function closeGuide() {
     state.seenGuide = true;
+    if (!state.main || state.main.done) {
+      const main = state.reminders.find((r) => find(r.timer.id) && find(r.timer.id).kind === 'main' && !r.done);
+      if (main) takeFromList(main);
+    }
     changed();
     showGuide(false);
   }
